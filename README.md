@@ -11,8 +11,7 @@ Registration + admin-approval + public board app for a 450km group bicycle ride.
 
 ## Stack
 
-- `server/` — Node.js + Express, CSV file storage (`papaparse`), JWT admin auth, file uploads
-  via `multer`.
+- `server/` — Node.js + Express, Supabase database, JWT admin auth, file uploads via `multer`.
 - `client/` — React + Vite + Tailwind CSS.
 
 ## Setup
@@ -25,8 +24,11 @@ npm install
 copy .env.example .env
 ```
 
-Edit `server/.env` and set `ADMIN_USERNAME`, `ADMIN_PASSWORD`, and `JWT_SECRET` to your own
-values before you deploy this anywhere real.
+Create a Supabase project, run [`server/supabase/schema.sql`](server/supabase/schema.sql) in
+its SQL Editor, then set `SUPABASE_URL` and `SUPABASE_SECRET_KEY` in `server/.env`.
+Use the project secret key as `SUPABASE_SECRET_KEY`; keep it on the server only and never put
+it in the client. Also change
+`ADMIN_USERNAME`, `ADMIN_PASSWORD`, and `JWT_SECRET` before deploying.
 
 ```
 npm run dev
@@ -53,32 +55,43 @@ Runs on http://localhost:5173 and proxies `/api` requests to the backend.
 
 ## Data storage
 
-- Rider records live in `server/data/riders.csv`, practice rides in `server/data/rides.csv`,
-  and the bib-number counter in `server/data/counters.csv` (all gitignored). You can open these
-  directly in Excel/Sheets to eyeball the data.
-- Uploaded profile photos live in `server/uploads/photos/` (gitignored).
-
-All of this is local to the server — back it up if you redeploy or move hosts.
-
-**Worth knowing:** CSV files aren't a real database — there's no indexing, no query language,
-and every write rewrites the whole file (fine at hundreds of rows, would get slow at tens of
-thousands). Concurrent writes are safe here because Node is single-threaded and every read+write
-in this app happens synchronously with no gap for another request to interleave — but that also
-means each write briefly blocks the server. If this ever needs to scale past a single club's
-worth of riders, moving back to a real database (SQLite, Postgres) would be the first thing to
-revisit.
+- Rider, ride, location, alert, audit, message, and bib-counter records live in Supabase.
+- Uploaded profile photos remain in `server/uploads/photos/`; keep that folder persistent
+  when deploying the backend.
+- Run `server/scripts/migrate-sqlite-to-supabase.py` to copy the existing
+  `server/data/fc_ride_squad.sqlite` records to Supabase. Set `SUPABASE_URL` and
+  `SUPABASE_SECRET_KEY` in your shell first; pass a database path as the first argument
+  to import a different SQLite file. The script can be rerun safely because it upserts by ID.
 
 ## Deploying
 
-Any host that can run a small Node process + persist a folder works (a small VPS, Render,
-Railway, etc.). Build the frontend with `npm run build` inside `client/` and serve the `dist/`
-folder (e.g. via the same Express server, Nginx, or a static host), pointing it at the deployed
-API's URL.
+### Vercel frontend + Render API
+
+The React frontend can be deployed to Vercel, but the Express API should run on a Node host
+such as Render. The API stores uploaded photos on disk, so configure a persistent disk for
+the Render service.
+
+1. Import this GitHub repository into Vercel.
+2. Set Vercel's **Root Directory** to `client`, use `npm run build` as the build command, and
+   `dist` as the output directory.
+3. Add the Vercel environment variable `VITE_API_URL` with the Render API origin, for example
+   `https://fc-ride-squad-api.onrender.com` (no trailing slash and no `/api`).
+4. Create a Render Web Service from the same GitHub repository. Set **Root Directory** to
+   `server`, **Build Command** to `npm ci`, and **Start Command** to `npm start`.
+5. Add a Render persistent disk mounted at `/var/data` (persistent disks may require a paid
+   plan), then set `UPLOADS_DIR=/var/data`. This keeps uploaded rider photos between deploys
+   and restarts.
+6. Configure these Render environment variables: `SUPABASE_URL`, `SUPABASE_SECRET_KEY`,
+   `ADMIN_USERNAME`, `ADMIN_PASSWORD`, `JWT_SECRET`, and `CLIENT_ORIGIN`. Set `CLIENT_ORIGIN`
+   to your Vercel site URL; comma-separated origins are supported for local development.
+7. After deploying the API, use its URL as `VITE_API_URL` in Vercel and redeploy the frontend.
+
+The Supabase secret key belongs only in Render's environment settings or local `server/.env`.
+Never add it to Vercel's frontend variables or commit it to GitHub.
 ## Running with Docker
 
 ```
-copy .env.example .env          # set SQLITE_WEB_PASSWORD
-copy server\.env.example server\.env   # set admin credentials + JWT_SECRET
+copy server\.env.example server\.env   # set Supabase project credentials and admin secrets
 docker compose up -d --build
 ```
 
@@ -86,7 +99,6 @@ docker compose up -d --build
 |------------|---------------------------------------------------|--------------------------|
 | `frontend` | nginx serving the built React app, proxies `/api` | http://localhost:8080    |
 | `backend`  | Express API (internal only, port 4000)            | —                        |
-| `database` | sqlite-web UI over the SQLite file (localhost only) | http://localhost:8081  |
 
-The SQLite database lives in the `db-data` volume and rider photos in the `uploads` volume, so
-both survive `docker compose down` (but not `docker compose down -v`).
+The database is hosted by Supabase. Rider photos live in the `uploads` Docker volume and persist
+across `docker compose down` (but not `docker compose down -v`).

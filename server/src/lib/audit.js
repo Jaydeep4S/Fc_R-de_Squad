@@ -1,16 +1,11 @@
 import crypto from "node:crypto";
-import { db } from "../db.js";
-
-const insert = db.prepare(
-  `INSERT INTO audit_logs (id, riderId, actorType, actorId, actorName, action, details, createdAt)
-   VALUES (@id, @riderId, @actorType, @actorId, @actorName, @action, @details, @createdAt)`
-);
+import { supabase } from "../db.js";
 
 // Record one event. Never throws — a failed audit write must not fail the
 // request it's describing.
-export function logAudit({ riderId = null, actorType, actorId = null, actorName = null, action, details = null }) {
+export async function logAudit({ riderId = null, actorType, actorId = null, actorName = null, action, details = null }) {
   try {
-    insert.run({
+    const { error } = await supabase.from("audit_logs").insert({
       id: crypto.randomUUID(),
       riderId,
       actorType,
@@ -20,8 +15,9 @@ export function logAudit({ riderId = null, actorType, actorId = null, actorName 
       details,
       createdAt: new Date().toISOString(),
     });
-  } catch (err) {
-    console.error("Audit log write failed:", err);
+    if (error) console.error("Audit log write failed:", error);
+  } catch (error) {
+    console.error("Audit log write failed:", error);
   }
 }
 

@@ -2,15 +2,15 @@ import express from "express";
 import path from "node:path";
 import fs from "node:fs";
 import crypto from "node:crypto";
-import { db, readTable, mutateTable } from "../db.js";
+import { getRow, insertRow, readPages, run, supabase } from "../db.js";
+import { asyncHandler } from "../lib/asyncHandler.js";
 import { rateLimit } from "../middleware/rateLimit.js";
 import { photosDir, photoUpload, validateRiderInput, MOBILE_RE } from "../lib/riderShared.js";
 import { logAudit, riderActor, riderLabel } from "../lib/audit.js";
 
 const router = express.Router();
 
-// Public: submit a new rider registration.
-router.post("/", photoUpload.single("profilePhoto"), (req, res) => {
+router.post("/", photoUpload.single("profilePhoto"), asyncHandler(async (req, res) => {
   const photoFile = req.file;
   const cleanup = () => {
     if (photoFile) fs.unlink(photoFile.path, () => {});
@@ -24,38 +24,27 @@ router.post("/", photoUpload.single("profilePhoto"), (req, res) => {
   }
 
   const id = crypto.randomUUID();
-  const {
-    name,
+  const { name, mobileNumber, emergencyMobileNumber, address, city, bloodGroup, tshirtSize, birthDate } = req.body;
+
+  await insertRow("riders", {
+    id,
+    name: name.trim(),
     mobileNumber,
     emergencyMobileNumber,
-    address,
-    city,
+    address: address.trim(),
+    city: city.trim(),
     bloodGroup,
     tshirtSize,
     birthDate,
-  } = req.body;
-
-  mutateTable("riders", (rows) => {
-    rows.push({
-      id,
-      name: name.trim(),
-      mobileNumber,
-      emergencyMobileNumber,
-      address: address.trim(),
-      city: city.trim(),
-      bloodGroup,
-      tshirtSize,
-      birthDate,
-      photoPath: photoFile.filename,
-      status: "pending",
-      bibNumber: null,
-      reviewNote: null,
-      createdAt: new Date().toISOString(),
-      reviewedAt: null,
-    });
+    photoPath: photoFile.filename,
+    status: "pending",
+    bibNumber: null,
+    reviewNote: null,
+    createdAt: new Date().toISOString(),
+    reviewedAt: null,
   });
 
-  logAudit({
+  void logAudit({
     riderId: id,
     actorType: "rider",
     actorId: id,
@@ -65,38 +54,35 @@ router.post("/", photoUpload.single("profilePhoto"), (req, res) => {
   });
 
   res.status(201).json({ id, status: "pending" });
-});
+}));
 
 const lookupLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 8 });
 
-// Public: recover your own tracking link by mobile number, if you lost it.
-router.post("/lookup", lookupLimiter, (req, res) => {
+router.post("/lookup", lookupLimiter, asyncHandler(async (req, res) => {
   const { mobileNumber } = req.body || {};
   if (!mobileNumber || !MOBILE_RE.test(mobileNumber)) {
     return res.status(400).json({ error: "Enter a valid 10-digit mobile number." });
   }
 
-  const matches = readTable("riders")
-    .filter((r) => r.mobileNumber === mobileNumber)
-    .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
-
+  const matches = await readPages((from, to) =>
+    supabase.from("riders").select("*").eq("mobileNumber", mobileNumber)
+      .order("createdAt", { ascending: false }).order("id").range(from, to)
+  );
   if (matches.length === 0) {
     return res.status(404).json({ error: "No registration found for that mobile number." });
   }
-  logAudit({ riderId: matches[0].id, ...riderActor(matches[0]), action: "link_lookup", details: "Recovered tracking link by mobile number" });
+  void logAudit({ riderId: matches[0].id, ...riderActor(matches[0]), action: "link_lookup", details: "Recovered tracking link by mobile number" });
   res.json({ id: matches[0].id, name: matches[0].name });
-});
+}));
 
 const callLimiter = rateLimit({ windowMs: 10 * 60 * 1000, max: 30 });
 
-// An approved rider looks up another approved rider's number to call them
-// from the board. Numbers are never on the public board itself — this hands
-// out one number at a time, only to a known rider, and logs who called whom.
-router.post("/:id/call", callLimiter, (req, res) => {
+router.post("/:id/call", callLimiter, asyncHandler(async (req, res) => {
   const { callerId } = req.body || {};
-  const riders = readTable("riders");
-  const caller = riders.find((r) => r.id === callerId);
-  const target = riders.find((r) => r.id === req.params.id);
+  const [caller, target] = await Promise.all([
+    getRow("riders", "id", callerId),
+    getRow("riders", "id", req.params.id),
+  ]);
 
   if (!caller || caller.status !== "approved") {
     return res.status(403).json({ error: "Only approved riders can call squad mates. Open your own tracker link first." });
@@ -108,34 +94,33 @@ router.post("/:id/call", callLimiter, (req, res) => {
     return res.status(400).json({ error: "That's you!" });
   }
 
-  logAudit({
+  void logAudit({
     riderId: target.id,
     ...riderActor(caller),
     action: "call",
     details: `${riderLabel(caller)} called ${riderLabel(target)}`,
   });
   res.json({ name: target.name, mobileNumber: target.mobileNumber });
-});
+}));
 
-// Admin broadcasts addressed to this rider, newest first.
-router.get("/:id/messages", (req, res) => {
-  const rider = readTable("riders").find((r) => r.id === req.params.id);
+router.get("/:id/messages", asyncHandler(async (req, res) => {
+  const rider = await getRow("riders", "id", req.params.id);
   if (!rider) return res.status(404).json({ error: "Not found." });
 
-  const rows = db
-    .prepare(
-      `SELECT id, body, createdAt FROM messages
-       WHERE recipientIds LIKE ? ORDER BY createdAt DESC LIMIT 20`
-    )
-    .all(`%"${rider.id}"%`);
+  const rows = await run(
+    supabase.from("messages").select("id, body, createdAt")
+      .contains("recipientIds", [rider.id])
+      .order("createdAt", { ascending: false })
+      .limit(20)
+  );
   res.json(rows);
-});
+}));
 
-// Public: the approved-rider board, ranked by total practice distance. Only
-// non-sensitive fields are exposed.
-router.get("/board", (_req, res) => {
-  const riders = readTable("riders").filter((r) => r.status === "approved");
-  const rides = readTable("rides");
+router.get("/board", asyncHandler(async (_req, res) => {
+  const [riders, rides] = await Promise.all([
+    readPages((from, to) => supabase.from("riders").select("*").eq("status", "approved").order("id").range(from, to)),
+    readPages((from, to) => supabase.from("rides").select("*").order("id").range(from, to)),
+  ]);
 
   const rows = riders.map((r) => {
     const mine = rides.filter((rd) => rd.riderId === r.id);
@@ -156,41 +141,33 @@ router.get("/board", (_req, res) => {
 
   rows.sort((a, b) => b.totalKm - a.totalKm || (a.bibNumber ?? 0) - (b.bibNumber ?? 0));
   res.json(rows);
-});
+}));
 
-// Public: a rider's profile photo — only served once their registration is approved.
-router.get("/:id/photo", (req, res) => {
-  const row = readTable("riders").find((r) => r.id === req.params.id);
+router.get("/:id/photo", asyncHandler(async (req, res) => {
+  const row = await getRow("riders", "id", req.params.id);
   if (!row || row.status !== "approved" || !row.photoPath) {
     return res.status(404).end();
   }
   res.sendFile(path.join(photosDir, row.photoPath));
-});
+}));
 
-// Public: check status of a submission by id (so a rider can follow up on their own request).
-router.get("/:id/status", (req, res) => {
-  const row = readTable("riders").find((r) => r.id === req.params.id);
+router.get("/:id/status", asyncHandler(async (req, res) => {
+  const row = await getRow("riders", "id", req.params.id);
   if (!row) return res.status(404).json({ error: "Not found." });
   res.json({ name: row.name, status: row.status, reviewNote: row.reviewNote, bibNumber: row.bibNumber });
-});
+}));
 
-// Public: a rider's own practice ride history (route path omitted — fetch /api/rides/:id for that).
-router.get("/:id/rides", (req, res) => {
-  const rider = readTable("riders").find((r) => r.id === req.params.id);
+router.get("/:id/rides", asyncHandler(async (req, res) => {
+  const rider = await getRow("riders", "id", req.params.id);
   if (!rider) return res.status(404).json({ error: "Not found." });
 
-  const rows = readTable("rides")
-    .filter((r) => r.riderId === req.params.id)
-    .sort((a, b) => new Date(b.startedAt) - new Date(a.startedAt))
-    .map(({ id, distanceKm, durationSeconds, avgSpeedKmh, startedAt, endedAt }) => ({
-      id,
-      distanceKm,
-      durationSeconds,
-      avgSpeedKmh,
-      startedAt,
-      endedAt,
-    }));
-  res.json(rows);
-});
+  const rows = await readPages((from, to) =>
+    supabase.from("rides").select("*").eq("riderId", req.params.id)
+      .order("startedAt", { ascending: false }).order("id").range(from, to)
+  );
+  res.json(rows.map(({ id, distanceKm, durationSeconds, avgSpeedKmh, startedAt, endedAt }) => ({
+    id, distanceKm, durationSeconds, avgSpeedKmh, startedAt, endedAt,
+  })));
+}));
 
 export default router;

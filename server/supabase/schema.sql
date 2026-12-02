@@ -1,0 +1,137 @@
+create table if not exists public.riders (
+  id text primary key,
+  name text not null,
+  "mobileNumber" text not null,
+  "emergencyMobileNumber" text not null,
+  address text not null,
+  city text not null,
+  "bloodGroup" text not null,
+  "tshirtSize" text not null,
+  "birthDate" text not null,
+  "photoPath" text,
+  status text not null default 'pending',
+  "bibNumber" integer,
+  "reviewNote" text,
+  "createdAt" text not null,
+  "reviewedAt" text
+);
+
+create table if not exists public.rides (
+  id text primary key,
+  "riderId" text not null references public.riders(id) on delete cascade,
+  "distanceKm" double precision not null,
+  "durationSeconds" integer not null,
+  "avgSpeedKmh" double precision not null,
+  "startedAt" text not null,
+  "endedAt" text not null,
+  path text not null,
+  "createdAt" text not null,
+  flagged boolean not null default false,
+  "flagReason" text
+);
+create index if not exists idx_rides_rider on public.rides ("riderId");
+
+create table if not exists public.locations (
+  id text primary key,
+  "riderId" text not null references public.riders(id) on delete cascade,
+  lat double precision not null,
+  lng double precision not null,
+  "recordedAt" text not null,
+  "receivedAt" text not null
+);
+create index if not exists idx_locations_rider_time on public.locations ("riderId", "recordedAt");
+create index if not exists idx_locations_time on public.locations ("recordedAt");
+
+create table if not exists public.alerts (
+  id text primary key,
+  "riderId" text not null references public.riders(id) on delete cascade,
+  lat double precision,
+  lng double precision,
+  message text,
+  "createdAt" text not null,
+  "resolvedAt" text,
+  "resolvedBy" text
+);
+create unique index if not exists idx_one_active_alert_per_rider
+  on public.alerts ("riderId") where "resolvedAt" is null;
+
+create table if not exists public.counters (
+  name text primary key,
+  value bigint not null
+);
+
+create table if not exists public.audit_logs (
+  id text primary key,
+  "riderId" text,
+  "actorType" text not null,
+  "actorId" text,
+  "actorName" text,
+  action text not null,
+  details text,
+  "createdAt" text not null
+);
+create index if not exists idx_audit_time on public.audit_logs ("createdAt");
+create index if not exists idx_audit_rider on public.audit_logs ("riderId", "createdAt");
+create index if not exists idx_audit_actor on public.audit_logs ("actorId", "createdAt");
+
+create table if not exists public.messages (
+  id text primary key,
+  body text not null,
+  audience text not null,
+  "recipientIds" text[] not null,
+  "recipientCount" integer not null,
+  "sentBy" text,
+  "createdAt" text not null
+);
+create index if not exists idx_messages_time on public.messages ("createdAt");
+
+create or replace function public.next_bib_number()
+returns bigint
+language sql
+security invoker
+set search_path = ''
+as $$
+  insert into public.counters as current_counter (name, value)
+  values ('bibNumber', 1)
+  on conflict (name) do update set value = current_counter.value + 1
+  returning current_counter.value;
+$$;
+
+create or replace function public.save_location_points(p_points jsonb, p_cutoff text)
+returns void
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+begin
+  delete from public.locations where "recordedAt" < p_cutoff;
+
+  insert into public.locations (id, "riderId", lat, lng, "recordedAt", "receivedAt")
+  select id, "riderId", lat, lng, "recordedAt", "receivedAt"
+  from jsonb_to_recordset(p_points) as point(
+    id text,
+    "riderId" text,
+    lat double precision,
+    lng double precision,
+    "recordedAt" text,
+    "receivedAt" text
+  );
+end;
+$$;
+
+alter table public.riders enable row level security;
+alter table public.rides enable row level security;
+alter table public.locations enable row level security;
+alter table public.alerts enable row level security;
+alter table public.counters enable row level security;
+alter table public.audit_logs enable row level security;
+alter table public.messages enable row level security;
+
+revoke all on public.riders, public.rides, public.locations, public.alerts,
+  public.counters, public.audit_logs, public.messages from anon, authenticated;
+grant all on public.riders, public.rides, public.locations, public.alerts,
+  public.counters, public.audit_logs, public.messages to service_role;
+revoke all on function public.next_bib_number() from public, anon, authenticated;
+grant execute on function public.next_bib_number() to service_role;
+revoke all on function public.save_location_points(jsonb, text) from public, anon, authenticated;
+grant execute on function public.save_location_points(jsonb, text) to service_role;

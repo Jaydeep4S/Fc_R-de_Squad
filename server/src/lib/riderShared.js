@@ -5,7 +5,10 @@ import { fileURLToPath } from "node:url";
 import multer from "multer";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-export const photosDir = path.join(__dirname, "..", "..", "uploads", "photos");
+const uploadsDir = process.env.UPLOADS_DIR
+  ? path.resolve(process.env.UPLOADS_DIR)
+  : path.join(__dirname, "..", "..", "uploads");
+export const photosDir = path.join(uploadsDir, "photos");
 fs.mkdirSync(photosDir, { recursive: true });
 
 export const PHOTO_MIME = new Set(["image/jpeg", "image/jpg", "image/png", "image/webp"]);
@@ -26,7 +29,9 @@ export const photoUpload = multer({
   limits: { fileSize: 5 * 1024 * 1024 },
   fileFilter: (_req, file, cb) => {
     if (!PHOTO_MIME.has(file.mimetype)) {
-      return cb(new Error("Profile photo must be a JPG, PNG, or WEBP image."));
+      const error = new Error("Profile photo must be a JPG, PNG, or WEBP image.");
+      error.statusCode = 400;
+      return cb(error);
     }
     cb(null, true);
   },

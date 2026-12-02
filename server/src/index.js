@@ -10,17 +10,25 @@ import ridesRouter from "./routes/rides.js";
 import locationsRouter from "./routes/locations.js";
 import alertsRouter from "./routes/alerts.js";
 
-const requiredEnv = ["ADMIN_USERNAME", "ADMIN_PASSWORD", "JWT_SECRET"];
+const requiredEnv = ["SUPABASE_URL", "ADMIN_USERNAME", "ADMIN_PASSWORD", "JWT_SECRET"];
 for (const key of requiredEnv) {
   if (!process.env[key]) {
     console.error(`Missing required env var ${key}. Copy .env.example to .env and fill it in.`);
     process.exit(1);
   }
 }
+if (!process.env.SUPABASE_SECRET_KEY && !process.env.SUPABASE_SERVICE_ROLE_KEY) {
+  console.error("Missing SUPABASE_SECRET_KEY. Copy .env.example to .env and fill it in.");
+  process.exit(1);
+}
 
 const app = express();
+const clientOrigins = (process.env.CLIENT_ORIGIN || "*")
+  .split(",")
+  .map((origin) => origin.trim())
+  .filter(Boolean);
 
-app.use(cors({ origin: process.env.CLIENT_ORIGIN || "*" }));
+app.use(cors({ origin: clientOrigins.length === 1 ? clientOrigins[0] : clientOrigins }));
 app.use(express.json({ limit: "2mb" }));
 
 app.get("/api/health", (_req, res) => res.json({ ok: true }));
@@ -40,8 +48,8 @@ if (fs.existsSync(clientDist)) {
 }
 
 app.use((err, req, res, _next) => {
-  if (err?.message) {
-    return res.status(400).json({ error: err.message });
+  if (err?.name === "MulterError" || err?.statusCode === 400 || err?.type?.startsWith("entity.")) {
+    return res.status(err.statusCode || err.status || 400).json({ error: err.message });
   }
   console.error(err);
   res.status(500).json({ error: "Something went wrong." });
