@@ -17,7 +17,7 @@ export default function Navbar() {
         <div className="card flex items-center justify-between gap-3 px-4 py-3">
           <NavLink to="/" className="flex items-center gap-3">
             <span className="flex h-11 w-11 flex-shrink-0 items-center justify-center overflow-hidden rounded-full bg-black shadow-softSm">
-              <img src="/logo-icon.png" alt="FC RIDE SQUAD" className="h-full w-full object-cover" />
+              <img src={`${import.meta.env.BASE_URL}logo-icon.png`} alt="FC RIDE SQUAD" className="h-full w-full object-cover" />
             </span>
             <span className="leading-tight">
               <span className="block font-display text-base font-extrabold text-ink">

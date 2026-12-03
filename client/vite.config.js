@@ -2,7 +2,12 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { VitePWA } from "vite-plugin-pwa";
 
+const base = process.env.GITHUB_REPOSITORY === "Jaydeep4S/Fc_R-de_Squad"
+  ? "/Fc_R-de_Squad/"
+  : "/";
+
 export default defineConfig({
+  base,
   plugins: [
     react(),
     VitePWA({
@@ -15,17 +20,17 @@ export default defineConfig({
         theme_color: "#0D9488",
         background_color: "#EEF2F6",
         display: "standalone",
-        start_url: "/",
+        start_url: base,
         icons: [
-          { src: "/pwa-192.png", sizes: "192x192", type: "image/png" },
-          { src: "/pwa-512.png", sizes: "512x512", type: "image/png" },
+          { src: `${base}pwa-192.png`, sizes: "192x192", type: "image/png" },
+          { src: `${base}pwa-512.png`, sizes: "512x512", type: "image/png" },
         ],
       },
       workbox: {
         // Precache the built app shell so the tracker page can open with no
         // signal at all, as long as it's been visited once before.
         globPatterns: ["**/*.{js,css,html,ico,png,jpg,svg}"],
-        navigateFallback: "/index.html",
+        navigateFallback: `${base}index.html`,
         runtimeCaching: [
           {
             // Prefer fresh data, but fall back to the last-seen response

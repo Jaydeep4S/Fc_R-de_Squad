@@ -65,6 +65,15 @@ Runs on http://localhost:5173 and proxies `/api` requests to the backend.
 
 ## Deploying
 
+### GitHub Pages frontend
+
+Pushing changes under `client/` to `main` automatically builds and deploys the frontend
+to [https://jaydeep4s.github.io/Fc_R-de_Squad/](https://jaydeep4s.github.io/Fc_R-de_Squad/).
+In the repository's **Settings → Pages**, set the build and deployment source to **GitHub Actions**
+if Pages is not already enabled. GitHub Pages hosts only the static frontend; configure
+`VITE_API_URL` in the workflow and deploy the Express API separately to enable server-backed
+features.
+
 ### Vercel frontend + Render API
 
 The React frontend can be deployed to Vercel, but the Express API should run on a Node host
