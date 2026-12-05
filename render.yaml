@@ -1,29 +1,21 @@
 # Render Blueprint — https://render.com/docs/blueprint-spec
 #
-# This repo is a monorepo: there is NO Dockerfile at the repo root.
-# Each service therefore points Render at its own sub-folder via rootDir.
-#
-#   server/  -> Docker web service (Express API)
-#   client/  -> Static site (Vite build, served from Render's CDN)
-#
-# If Render gives a service a different URL than the one below (because the
-# name is already taken), update VITE_API_URL / CLIENT_ORIGIN to match.
+# One Docker web service serves BOTH the React frontend and the /api backend.
+# The root Dockerfile builds client/ and copies the result next to server/,
+# and server/src/index.js serves it. Frontend calls "/api" on the same origin,
+# so no VITE_API_URL or CORS setup is needed.
 
 services:
-  # ---------------- Backend API ----------------
   - type: web
-    name: fc-ride-squad-api
+    name: fc-ride-squad
     runtime: docker
     plan: free
     branch: main
-    rootDir: server                # build context = server/
-    dockerfilePath: ./Dockerfile   # relative to rootDir -> server/Dockerfile
+    dockerfilePath: ./Dockerfile   # repo-root Dockerfile (no rootDir)
     dockerContext: .
     healthCheckPath: /api/health
     autoDeploy: true
     envVars:
-      - key: PORT
-        value: "4000"
       - key: NODE_ENV
         value: production
       - key: SUPABASE_URL
@@ -35,35 +27,4 @@ services:
       - key: ADMIN_PASSWORD
         sync: false
       - key: JWT_SECRET
-        generateValue: true        # Render generates a random secret
-      - key: CLIENT_ORIGIN
-        value: https://fc-ride-squad.onrender.com
-
-  # ---------------- Frontend ----------------
-  - type: web
-    name: fc-ride-squad
-    runtime: static
-    branch: main
-    rootDir: client
-    buildCommand: npm ci && npm run build
-    staticPublishPath: dist
-    autoDeploy: true
-    envVars:
-      # Read by client/src/api.js at build time. Origin only, no /api suffix.
-      - key: VITE_API_URL
-        value: https://fc-ride-squad-api.onrender.com
-    headers:
-      - path: /sw.js
-        name: Cache-Control
-        value: no-cache
-      - path: /manifest.webmanifest
-        name: Cache-Control
-        value: no-cache
-      - path: /assets/*
-        name: Cache-Control
-        value: public, max-age=31536000, immutable
-    routes:
-      # SPA fallback so client-side routes don't 404 on refresh.
-      - type: rewrite
-        source: /*
-        destination: /index.html
+        generateValue: true
