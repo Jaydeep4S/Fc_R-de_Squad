@@ -8,6 +8,7 @@ import AdminDashboard from "./pages/AdminDashboard.jsx";
 import AdminRiderDetail from "./pages/AdminRiderDetail.jsx";
 import AdminAddRider from "./pages/AdminAddRider.jsx";
 import AdminLiveMap from "./pages/AdminLiveMap.jsx";
+import AdminRideRules from "./pages/AdminRideRules.jsx";
 import AdminFlaggedRides from "./pages/AdminFlaggedRides.jsx";
 import AdminHelpDesk from "./pages/AdminHelpDesk.jsx";
 import AdminMessages from "./pages/AdminMessages.jsx";
@@ -36,6 +37,7 @@ export default function App() {
         <Route path="/admin/messages" element={<AdminMessages />} />
         <Route path="/admin/audit" element={<AdminAuditLog />} />
         <Route path="/admin/destination" element={<AdminDestination />} />
+        <Route path="/admin/rules" element={<AdminRideRules />} />
         <Route path="/rides" element={<FindMyLink />} />
         <Route path="/rides/:riderId" element={<TrackRide />} />
       </Routes>

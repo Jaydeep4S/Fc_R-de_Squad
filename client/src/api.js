@@ -69,6 +69,22 @@ export const api = {
     return handle(res);
   },
 
+  async getSettings() {
+    const res = await fetch(`${BASE}/settings`);
+    return handle(res);
+  },
+
+  // Change the flag speed and/or lap distance. `recheck` re-applies the flag
+  // speed to every saved ride.
+  async adminSaveSettings({ flagSpeedKmh, lapKm, recheck }) {
+    const res = await fetch(`${BASE}/settings`, {
+      method: "PUT",
+      headers: { ...authHeaders(), "Content-Type": "application/json" },
+      body: JSON.stringify({ flagSpeedKmh, lapKm, recheck }),
+    });
+    return handle(res);
+  },
+
   async adminMe() {
     const res = await fetch(`${BASE}/admin/me`, { headers: authHeaders() });
     return handle(res);

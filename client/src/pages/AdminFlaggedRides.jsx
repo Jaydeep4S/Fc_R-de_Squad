@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api, getAdminToken, setAdminToken } from "../api.js";
+import { useSettings } from "../lib/useSettings.js";
 
 export default function AdminFlaggedRides() {
+  const { flagSpeedKmh } = useSettings();
   const navigate = useNavigate();
   const [rides, setRides] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -33,8 +35,9 @@ export default function AdminFlaggedRides() {
         <div>
           <h1 className="font-display text-2xl font-extrabold text-ink">Flagged Rides 🚩</h1>
           <p className="text-sm text-muted">
-            Rides over the 25 km/h speed limit: an average above 25 km/h, or a full minute above
-            it. Worth a second look before trusting the distance.
+            Rides over the {flagSpeedKmh} km/h speed limit: an average above {flagSpeedKmh} km/h, or a full
+            minute above it. Worth a second look before trusting the distance.{" "}
+            <Link to="/admin/rules" className="font-bold text-primary">Change the limit →</Link>
           </p>
         </div>
         <Link to="/admin/dashboard" className="btn-ghost px-4 py-2 text-sm">

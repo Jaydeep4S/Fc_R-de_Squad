@@ -19,6 +19,7 @@ export const AUDIT_ACTIONS = {
   admin_login: { icon: "🔐", label: "Admin login" },
   admin_login_failed: { icon: "⚠️", label: "Failed admin login" },
   admin_granted: { icon: "👑", label: "Made admin" },
+  settings_changed: { icon: "⚙️", label: "Ride rules changed" },
   admin_revoked: { icon: "🚴", label: "Changed back to rider" },
 };
 

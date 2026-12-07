@@ -1,0 +1,74 @@
+import express from "express";
+import { readPages, run, supabase } from "../db.js";
+import { asyncHandler } from "../lib/asyncHandler.js";
+import { requireAdmin } from "../middleware/auth.js";
+import { logAudit, adminActor } from "../lib/audit.js";
+import { detectSuspiciousSpeed } from "../lib/cheatDetection.js";
+import { getSettings, parseSetting, saveSettings } from "../lib/settings.js";
+
+// Ride rules: flag speed and lap distance. Everyone can read them (the
+// tracker needs the lap); only admins can change them.
+const router = express.Router();
+
+router.get("/", asyncHandler(async (_req, res) => {
+  res.json(await getSettings());
+}));
+
+// Applies the flag speed to every saved ride, so the flagged list and the
+// best-performer rankings follow the new rule. Only rides whose result
+// changes are written.
+async function recheckRides(limitKmh) {
+  const rides = await readPages((from, to) =>
+    supabase.from("rides").select("id, path, flagged, flagReason").order("id").range(from, to)
+  );
+  let nowFlagged = 0;
+  let cleared = 0;
+  const updates = [];
+  for (const ride of rides) {
+    let path;
+    try {
+      path = JSON.parse(ride.path);
+    } catch {
+      continue;
+    }
+    const { flagged, reason } = detectSuspiciousSpeed(path, limitKmh);
+    if (flagged === !!ride.flagged && reason === ride.flagReason) continue;
+    if (flagged && !ride.flagged) nowFlagged += 1;
+    if (!flagged && ride.flagged) cleared += 1;
+    updates.push({ id: ride.id, flagged, flagReason: reason });
+  }
+  for (let i = 0; i < updates.length; i += 10) {
+    await Promise.all(
+      updates.slice(i, i + 10).map((u) =>
+        run(supabase.from("rides").update({ flagged: u.flagged, flagReason: u.flagReason }).eq("id", u.id))
+      )
+    );
+  }
+  return { checked: rides.length, nowFlagged, cleared };
+}
+
+router.put("/", requireAdmin, asyncHandler(async (req, res) => {
+  const body = req.body || {};
+  const before = await getSettings();
+  const changes = {};
+  for (const field of ["flagSpeedKmh", "lapKm"]) {
+    if (body[field] === undefined || body[field] === null || body[field] === "") continue;
+    const { value, error } = parseSetting(field, body[field]);
+    if (error) return res.status(400).json({ error });
+    if (value !== before[field]) changes[field] = value;
+  }
+
+  const settings = await saveSettings(changes);
+  const recheck = body.recheck ? await recheckRides(settings.flagSpeedKmh) : null;
+
+  const parts = [];
+  if (changes.flagSpeedKmh !== undefined) parts.push(`flag speed ${before.flagSpeedKmh} → ${changes.flagSpeedKmh} km/h`);
+  if (changes.lapKm !== undefined) parts.push(`lap ${before.lapKm} → ${changes.lapKm} km`);
+  if (recheck) parts.push(`re-checked ${recheck.checked} rides: ${recheck.nowFlagged} newly flagged, ${recheck.cleared} cleared`);
+  if (parts.length) {
+    void logAudit({ ...adminActor(req), action: "settings_changed", details: `Ride rules: ${parts.join("; ")}` });
+  }
+  res.json({ settings, recheck });
+}));
+
+export default router;

@@ -102,7 +102,7 @@ export const TOURS = {
       {
         target: "tracker-map",
         title: "Live map and stats 🗺️",
-        body: "As you ride, see your route, distance, duration, current speed and average speed. Stop for 45 seconds and the timer auto-pauses until you move again. Your speed for every km (or every 5 km) appears underneath.",
+        body: "As you ride, see your route, distance, duration, current speed and average speed. Stop for 45 seconds and the timer auto-pauses until you move again. Your speed for every km (or every {lap} km lap) appears underneath.",
       },
       {
         target: "tracker-start",
@@ -123,7 +123,7 @@ export const TOURS = {
       {
         target: "tracker-history",
         title: "Ride history 📈",
-        body: "Every saved ride is listed here, and you can filter by date. Open a ride to see its route and 5 km lap times. Rides faster than 25 km/h are flagged for the organisers to check.",
+        body: "Every saved ride is listed here, and you can filter by date. Open a ride to see its route and {lap} km lap times. Rides faster than {flag} km/h are flagged for the organisers to check.",
       },
       {
         target: "performance-bar",
@@ -181,7 +181,7 @@ export const TOURS = {
         route: "/admin/dashboard",
         target: "admin-my-ride",
         title: "My Ride 🚴",
-        body: "Ride with the squad yourself. The first time, create your rider profile (or open your name and tap \"This is me\"). After that this opens your tracker, with every rider feature: rides, 5 km laps, squad live map, SOS and messages.",
+        body: "Ride with the squad yourself. The first time, create your rider profile (or open your name and tap \"This is me\"). After that this opens your tracker, with every rider feature: rides, {lap} km laps, squad live map, SOS and messages.",
       },
       {
         route: "/admin/dashboard",
@@ -217,7 +217,13 @@ export const TOURS = {
         route: "/admin/dashboard",
         target: "admin-tool-flagged",
         title: "Flagged Rides 🚩",
-        body: "Rides over the 25 km/h speed limit: an average above 25 km/h, or a full minute above it. Check them before trusting the distance.",
+        body: "Rides over the {flag} km/h speed limit: an average above {flag} km/h, or a full minute above it. Check them before trusting the distance.",
+      },
+      {
+        route: "/admin/dashboard",
+        target: "admin-tool-rules",
+        title: "Ride Rules ⚙️",
+        body: "Change the flag speed (now {flag} km/h) and the lap distance (now {lap} km) for everyone. When you change the speed you can re-check every saved ride, so flags and best performers follow the new rule.",
       },
       {
         route: "/admin/dashboard",

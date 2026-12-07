@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api } from "../api.js";
 import Avatar from "./Avatar.jsx";
 import { getMyRiderId } from "../lib/myRider.js";
+import { useSettings } from "../lib/useSettings.js";
 import { formatDuration, localDayRange, shiftDateInput, toDateInput } from "../lib/rideMath.js";
 
 const MEDALS = ["🥇", "🥈", "🥉"];
@@ -53,6 +54,7 @@ function rangeLabel(from, to, today) {
 // Best performer, records and full ranking for any date range: one day, a
 // week, a month, or all time.
 export default function PerformancePanel() {
+  const { flagSpeedKmh } = useSettings();
   const today = toDateInput();
   const [from, setFrom] = useState(today);
   const [to, setTo] = useState(today);
@@ -218,7 +220,7 @@ export default function PerformancePanel() {
             </>
           )}
 
-          <p className="mt-3 text-center text-[11px] text-muted">Flagged rides (over 25 km/h) don't count.</p>
+          <p className="mt-3 text-center text-[11px] text-muted">Flagged rides (over {flagSpeedKmh} km/h) don't count.</p>
         </div>
       )}
     </div>

@@ -22,6 +22,7 @@ const TOOL_LINKS = [
   { to: "/admin/messages", label: "Bulk Message", short: "Message", icon: "📢", tone: "bg-primary/10 text-primary hover:bg-primary/20" },
   { to: "/admin/audit", label: "Audit Log", short: "Audit", icon: "📜", tone: "bg-surface text-ink hover:bg-black/5" },
   { to: "/admin/flagged", label: "Flagged Rides", short: "Flagged", icon: "🚩", tone: "bg-red-50 text-red-600 hover:bg-red-100" },
+  { to: "/admin/rules", label: "Ride Rules", short: "Rules", icon: "⚙️", tone: "bg-surface text-ink hover:bg-black/5" },
 ];
 
 // Matches a rider by name, mobile or emergency number, bib or city. Digits in

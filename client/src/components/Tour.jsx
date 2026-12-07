@@ -1,6 +1,13 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { TOURS, autoTourForPath } from "../lib/tours.js";
+import { getCachedSettings } from "../lib/useSettings.js";
+
+// Fills {lap} and {flag} in tour text with the admin's current ride rules.
+function fillRules(text) {
+  const { lapKm, flagSpeedKmh } = getCachedSettings();
+  return text.replaceAll("{lap}", String(lapKm)).replaceAll("{flag}", String(flagSpeedKmh));
+}
 
 const DONE_PREFIX = "fc_tour_done_";
 const FIND_TIMEOUT_MS = 2500; // how long to wait for a step's element to render
@@ -273,14 +280,14 @@ function TourOverlay({ step, index, total, rect, ready, onNext, onBack, onSkip }
           <h2 id="tour-title" className="mt-3 font-display text-lg font-extrabold text-ink">
             {step.title}
           </h2>
-          <p className="mt-1 text-sm text-muted">{step.body}</p>
+          <p className="mt-1 text-sm text-muted">{fillRules(step.body)}</p>
 
           {step.bullets && (
             <ul className="mt-2 space-y-1.5 text-sm text-ink">
               {step.bullets.map((b) => (
                 <li key={b.text} className="flex gap-2">
                   <span>{b.icon}</span>
-                  <span>{b.text}</span>
+                  <span>{fillRules(b.text)}</span>
                 </li>
               ))}
             </ul>

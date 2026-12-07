@@ -3,6 +3,7 @@ import crypto from "node:crypto";
 import { getRow, insertRow } from "../db.js";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { detectSuspiciousSpeed } from "../lib/cheatDetection.js";
+import { getSettings } from "../lib/settings.js";
 import { logAudit, riderActor } from "../lib/audit.js";
 
 const router = express.Router();
@@ -55,7 +56,8 @@ router.post("/", asyncHandler(async (req, res) => {
   }
   if (errors.length) return res.status(400).json({ error: errors.join(" ") });
 
-  const { flagged, reason } = detectSuspiciousSpeed(path);
+  const { flagSpeedKmh } = await getSettings();
+  const { flagged, reason } = detectSuspiciousSpeed(path, flagSpeedKmh);
   const id = crypto.randomUUID();
   await insertRow("rides", {
     id,
