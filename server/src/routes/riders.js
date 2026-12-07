@@ -7,6 +7,8 @@ import { asyncHandler } from "../lib/asyncHandler.js";
 import { rateLimit } from "../middleware/rateLimit.js";
 import { photosDir, photoUpload, validateRiderInput, MOBILE_RE } from "../lib/riderShared.js";
 import { logAudit, riderActor, riderLabel } from "../lib/audit.js";
+import { liveSnapshot, publicLiveRow } from "../lib/liveSquad.js";
+import { performanceFor } from "../lib/performance.js";
 
 const router = express.Router();
 
@@ -114,6 +116,29 @@ router.get("/:id/messages", asyncHandler(async (req, res) => {
       .limit(20)
   );
   res.json(rows);
+}));
+
+// Where every approved squad mate is and how far their current ride has gone,
+// so riders can find each other on the road. Only approved riders may look.
+router.get("/:id/squad-live", asyncHandler(async (req, res) => {
+  const viewer = await getRow("riders", "id", req.params.id);
+  if (!viewer || viewer.status !== "approved") {
+    return res.status(403).json({ error: "The squad map unlocks once your registration is approved." });
+  }
+  const rows = await liveSnapshot();
+  res.json(rows.map(publicLiveRow));
+}));
+
+// Best performers for a date range [from, to), and overall up to `to`. The
+// client sends the range boundaries in its own time zone; leaving out `from`
+// means "since the very first ride".
+router.get("/performance", asyncHandler(async (req, res) => {
+  const from = req.query.from ? new Date(String(req.query.from)) : new Date(0);
+  const to = new Date(String(req.query.to || ""));
+  if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime()) || to <= from) {
+    return res.status(400).json({ error: "Pick a valid date range." });
+  }
+  res.json(await performanceFor(from.toISOString(), to.toISOString()));
 }));
 
 router.get("/board", asyncHandler(async (_req, res) => {

@@ -10,7 +10,7 @@ export default function Hero({ eyebrow, title, subtitle, stats = [] }) {
         {subtitle && <p className="mx-auto mt-3 max-w-md text-muted">{subtitle}</p>}
 
         {stats.length > 0 && (
-          <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
+          <div data-tour="hero-stats" className="mt-6 flex flex-wrap items-center justify-center gap-2">
             {stats.map((s) => (
               <span
                 key={s.label}

@@ -1,6 +1,8 @@
 import { useEffect, useRef } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
+import { initials } from "./Avatar.jsx";
+import { addDestinationPin, addSosPin, escapeHtml } from "../lib/mapPins.js";
 
 const FIVE_MIN = 5 * 60 * 1000;
 const THIRTY_MIN = 30 * 60 * 1000;
@@ -12,12 +14,29 @@ function statusColor(recordedAt) {
   return "#ef4444"; // likely out of range
 }
 
-export default function LiveMap({ riders, trail, selectedId, onSelectRider, height = 420 }) {
+// A round pin showing the rider's initials, coloured by how fresh their
+// location is. The selected rider (or "you" on a rider's own map) is larger.
+function riderIcon(r, color, isSelected) {
+  const size = isSelected ? 38 : 30;
+  return L.divIcon({
+    className: "",
+    iconSize: [size, size],
+    iconAnchor: [size / 2, size / 2],
+    tooltipAnchor: [0, -size / 2],
+    html: `<div class="rider-pin${isSelected ? " rider-pin--selected" : ""}" style="background:${color};width:${size}px;height:${size}px">${escapeHtml(initials(r.name) || "?")}</div>`,
+  });
+}
+
+export default function LiveMap({ riders, trail, selectedId, onSelectRider, destination = null, sosSpots = [], height = 420 }) {
   const containerRef = useRef(null);
   const mapRef = useRef(null);
   const markersLayerRef = useRef(null);
   const trailLayerRef = useRef(null);
+  const destLayerRef = useRef(null);
+  const sosLayerRef = useRef(null);
   const hasFitOnceRef = useRef(false);
+  const hasFitDestRef = useRef(false);
+  const framedSosRef = useRef(new Set());
 
   useEffect(() => {
     const map = L.map(containerRef.current, { attributionControl: false });
@@ -28,6 +47,8 @@ export default function LiveMap({ riders, trail, selectedId, onSelectRider, heig
     }).addTo(map);
     markersLayerRef.current = L.layerGroup().addTo(map);
     trailLayerRef.current = L.layerGroup().addTo(map);
+    destLayerRef.current = L.layerGroup().addTo(map);
+    sosLayerRef.current = L.layerGroup().addTo(map);
     mapRef.current = map;
 
     return () => {
@@ -43,29 +64,49 @@ export default function LiveMap({ riders, trail, selectedId, onSelectRider, heig
 
     layer.clearLayers();
     const trackedRiders = riders.filter((r) => r.lat != null && r.lng != null);
-    if (trackedRiders.length === 0) return;
 
-    const bounds = [];
+    const bounds = destination ? [[destination.lat, destination.lng]] : [];
     for (const r of trackedRiders) {
       const color = statusColor(r.recordedAt);
       const isSelected = r.riderId === selectedId;
-      const marker = L.circleMarker([r.lat, r.lng], {
-        radius: isSelected ? 10 : 7,
-        color: "#0f172a",
-        weight: isSelected ? 3 : 2,
-        fillColor: color,
-        fillOpacity: 1,
+      const marker = L.marker([r.lat, r.lng], {
+        icon: riderIcon(r, color, isSelected),
+        zIndexOffset: isSelected ? 1000 : 0,
+        title: r.name,
       }).addTo(layer);
-      marker.bindTooltip(`#${r.bibNumber ?? "?"} ${r.name}`, { direction: "top" });
+      marker.bindTooltip(escapeHtml(r.name), { direction: "top" });
       marker.on("click", () => onSelectRider?.(r.riderId));
       bounds.push([r.lat, r.lng]);
     }
 
-    if (!hasFitOnceRef.current && bounds.length > 0) {
+    const activeSos = sosSpots.filter((s) => s.active);
+    for (const s of activeSos) bounds.push([s.lat, s.lng]);
+    const newSos = activeSos.some((s) => !framedSosRef.current.has(s.id));
+
+    // Frame everyone (plus the destination and open SOS spots) once, and again
+    // the first time a destination or a new SOS shows up; otherwise leave the
+    // view to the user.
+    if (bounds.length > 0 && (!hasFitOnceRef.current || newSos || (destination && !hasFitDestRef.current))) {
       map.fitBounds(bounds, { padding: [40, 40], maxZoom: 13 });
       hasFitOnceRef.current = true;
+      if (destination) hasFitDestRef.current = true;
+      for (const s of activeSos) framedSosRef.current.add(s.id);
     }
-  }, [riders, selectedId, onSelectRider]);
+  }, [riders, selectedId, onSelectRider, destination, sosSpots]);
+
+  useEffect(() => {
+    const layer = destLayerRef.current;
+    if (!layer) return;
+    layer.clearLayers();
+    if (destination) addDestinationPin(layer, destination);
+  }, [destination]);
+
+  useEffect(() => {
+    const layer = sosLayerRef.current;
+    if (!layer) return;
+    layer.clearLayers();
+    for (const spot of sosSpots) addSosPin(layer, spot);
+  }, [sosSpots]);
 
   useEffect(() => {
     const layer = trailLayerRef.current;

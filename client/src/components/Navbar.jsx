@@ -1,5 +1,8 @@
 import { useState } from "react";
-import { NavLink } from "react-router-dom";
+import { NavLink, useLocation } from "react-router-dom";
+import { useTour } from "./Tour.jsx";
+import { tourForPath } from "../lib/tours.js";
+import { getMyRiderId } from "../lib/myRider.js";
 
 const LINKS = [
   { to: "/", label: "Join", icon: "📝" },
@@ -10,6 +13,10 @@ const LINKS = [
 
 export default function Navbar() {
   const [open, setOpen] = useState(false);
+  const { startTour } = useTour();
+  const { pathname } = useLocation();
+  const myRiderId = getMyRiderId();
+  const links = LINKS.map((l) => (l.to === "/rides" && myRiderId ? { ...l, to: `/rides/${myRiderId}` } : l));
 
   return (
     <div className="sticky top-0 z-20 bg-surface/80 px-4 pb-2 pt-4 backdrop-blur">
@@ -29,18 +36,32 @@ export default function Navbar() {
             </span>
           </NavLink>
 
-          <button
-            onClick={() => setOpen((o) => !o)}
-            aria-label="Menu"
-            className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-2xl bg-surface text-ink transition active:scale-95"
-          >
-            {open ? "✕" : "☰"}
-          </button>
+          <div className="flex flex-shrink-0 items-center gap-2">
+            <button
+              data-tour="navbar-help"
+              onClick={() => {
+                setOpen(false);
+                startTour(tourForPath(pathname));
+              }}
+              aria-label="Take the app tour"
+              title="Take the app tour"
+              className="flex h-11 w-11 items-center justify-center rounded-2xl bg-primary/10 font-display text-lg font-extrabold text-primary transition active:scale-95"
+            >
+              ?
+            </button>
+            <button
+              onClick={() => setOpen((o) => !o)}
+              aria-label="Menu"
+              className="flex h-11 w-11 items-center justify-center rounded-2xl bg-surface text-ink transition active:scale-95"
+            >
+              {open ? "✕" : "☰"}
+            </button>
+          </div>
         </div>
 
         {open && (
           <div className="card mt-2 flex flex-col gap-1 p-2">
-            {LINKS.map((link) => (
+            {links.map((link) => (
               <NavLink
                 key={link.to}
                 to={link.to}

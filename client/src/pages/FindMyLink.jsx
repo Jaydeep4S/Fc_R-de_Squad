@@ -33,7 +33,7 @@ export default function FindMyLink() {
       />
 
       <div className="mx-auto max-w-sm px-4 py-6">
-        <form onSubmit={handleSubmit} className="card space-y-4 p-5">
+        <form data-tour="findlink-form" onSubmit={handleSubmit} className="card space-y-4 p-5">
           <label className="block">
             <span className="mb-1.5 block font-display text-sm font-bold text-ink">
               Mobile number

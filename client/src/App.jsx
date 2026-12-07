@@ -14,10 +14,13 @@ import AdminMessages from "./pages/AdminMessages.jsx";
 import AdminAuditLog from "./pages/AdminAuditLog.jsx";
 import TrackRide from "./pages/TrackRide.jsx";
 import FindMyLink from "./pages/FindMyLink.jsx";
+import AdminDestination from "./pages/AdminDestination.jsx";
+import { TourProvider } from "./components/Tour.jsx";
+import PerformanceBar from "./components/PerformanceBar.jsx";
 
 export default function App() {
   return (
-    <div>
+    <TourProvider>
       <Navbar />
       <AlertCenter />
       <Routes>
@@ -32,9 +35,13 @@ export default function App() {
         <Route path="/admin/help" element={<AdminHelpDesk />} />
         <Route path="/admin/messages" element={<AdminMessages />} />
         <Route path="/admin/audit" element={<AdminAuditLog />} />
+        <Route path="/admin/destination" element={<AdminDestination />} />
         <Route path="/rides" element={<FindMyLink />} />
         <Route path="/rides/:riderId" element={<TrackRide />} />
       </Routes>
-    </div>
+      {/* Room so the performance bar never covers the end of a page. */}
+      <div aria-hidden className="h-24" />
+      <PerformanceBar />
+    </TourProvider>
   );
 }

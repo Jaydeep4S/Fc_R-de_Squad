@@ -9,6 +9,9 @@ import DateRangeFilter from "../components/DateRangeFilter.jsx";
 import AdminCallButtons from "../components/AdminCallButtons.jsx";
 import AuditList from "../components/AuditList.jsx";
 import { isWithinDateRange } from "../lib/rideMath.js";
+import { getAdminRiderId, setAdminRiderId } from "../lib/myRider.js";
+import { useAdminMe } from "../lib/useAdminMe.js";
+import AdminRoleCard from "../components/AdminRoleCard.jsx";
 
 function calcAge(birthDate) {
   const dob = new Date(birthDate);
@@ -29,6 +32,8 @@ export default function AdminRiderDetail() {
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [activity, setActivity] = useState([]);
+  const [adminRiderId, setAdminRiderIdState] = useState(getAdminRiderId);
+  const me = useAdminMe();
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -103,6 +108,8 @@ export default function AdminRiderDetail() {
     }
   }
 
+  // Only the main admin can reject, remove or delete another admin.
+  const canManage = !rider?.isAdmin || me?.role === "owner";
   const filteredRides = rides.filter((r) => isWithinDateRange(r.startedAt, dateFrom, dateTo));
   const totalKm = filteredRides.reduce((sum, r) => sum + r.distanceKm, 0);
   const totalSeconds = filteredRides.reduce((sum, r) => sum + r.durationSeconds, 0);
@@ -142,6 +149,7 @@ export default function AdminRiderDetail() {
             <div>
               <p className="font-display text-xl font-bold text-ink">
                 {rider.name} {rider.bibNumber ? <span className="text-muted">#{rider.bibNumber}</span> : null}
+                {rider.isAdmin && <span className="ml-1" title="Admin">👑</span>}
               </p>
               <p className="text-sm text-muted">
                 Submitted {new Date(rider.createdAt).toLocaleString()}
@@ -170,6 +178,23 @@ export default function AdminRiderDetail() {
             mobileNumber={rider.mobileNumber}
             emergencyMobileNumber={rider.emergencyMobileNumber}
           />
+          {rider.status === "approved" &&
+            (adminRiderId === id ? (
+              <Link to={`/rides/${id}`} className="pill bg-primary px-3 py-1.5 text-white">
+                🚴 My tracker
+              </Link>
+            ) : (
+              <button
+                onClick={() => {
+                  setAdminRiderId(id);
+                  setAdminRiderIdState(id);
+                }}
+                className="pill bg-primary/10 px-3 py-1.5 text-primary"
+                title="Make this your own rider profile on this device, so you can ride with the squad"
+              >
+                🙋 This is me
+              </button>
+            ))}
           <button onClick={copyTrackingLink} className="pill bg-surface px-3 py-1.5 text-ink">
             {copied ? "✅ Copied!" : "🔗 Copy tracking link"}
           </button>
@@ -182,7 +207,7 @@ export default function AdminRiderDetail() {
               ✅ Approve
             </button>
           )}
-          {rider.status !== "rejected" && (
+          {canManage && rider.status !== "rejected" && (
             <button
               onClick={() => review("rejected")}
               disabled={busy}
@@ -191,7 +216,7 @@ export default function AdminRiderDetail() {
               ❌ Reject
             </button>
           )}
-          {rider.status === "approved" && (
+          {canManage && rider.status === "approved" && (
             <button
               onClick={() => review("removed")}
               disabled={busy}
@@ -200,15 +225,19 @@ export default function AdminRiderDetail() {
               🗑 Remove from board
             </button>
           )}
-          <button
-            onClick={deleteRider}
-            disabled={busy}
-            className="pill bg-red-600 px-3 py-1.5 text-white disabled:opacity-60"
-          >
-            Delete permanently
-          </button>
+          {canManage && (
+            <button
+              onClick={deleteRider}
+              disabled={busy}
+              className="pill bg-red-600 px-3 py-1.5 text-white disabled:opacity-60"
+            >
+              Delete permanently
+            </button>
+          )}
         </div>
       </div>
+
+      <AdminRoleCard rider={rider} me={me} onChange={(change) => setRider((r) => ({ ...r, ...change }))} />
 
       <div className="card mt-5 p-5">
         <h2 className="mb-4 font-display text-lg font-extrabold text-ink">

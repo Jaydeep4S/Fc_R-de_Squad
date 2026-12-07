@@ -25,9 +25,11 @@ export function riderActor(rider) {
   return { actorType: "rider", actorId: rider.id, actorName: riderLabel(rider) };
 }
 
+// The main admin is recorded by username; a rider admin by rider id and name.
 export function adminActor(req) {
-  const username = req.admin?.username || "admin";
-  return { actorType: "admin", actorId: username, actorName: username };
+  const admin = req.admin || {};
+  const id = admin.riderId || admin.username || "admin";
+  return { actorType: "admin", actorId: id, actorName: admin.name || id };
 }
 
 export function riderLabel(rider) {

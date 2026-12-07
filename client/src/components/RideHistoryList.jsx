@@ -2,6 +2,7 @@ import { useState } from "react";
 import { api } from "../api.js";
 import RideMap from "./RideMap.jsx";
 import StatBlock from "./StatBlock.jsx";
+import Splits from "./Splits.jsx";
 import { formatDuration } from "../lib/rideMath.js";
 
 function RideRow({ ride }) {
@@ -73,6 +74,11 @@ function RideRow({ ride }) {
             <StatBlock label="Avg Speed" value={ride.avgSpeedKmh.toFixed(1)} unit="km/h" />
             <StatBlock label="Duration" value={formatDuration(ride.durationSeconds)} />
           </div>
+          {!loading && path && (
+            <div className="mt-4">
+              <Splits path={path} />
+            </div>
+          )}
         </div>
       )}
     </div>

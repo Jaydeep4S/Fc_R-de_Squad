@@ -19,7 +19,8 @@ function isValidPath(path) {
     path.every(
       (p) =>
         Array.isArray(p) &&
-        p.length === 3 &&
+        // [lat, lng, ms], or a point after a pause: [lat, lng, ms, pausedAtMs, resumedAtMs]
+        (p.length === 3 || (p.length === 5 && isFiniteNumber(p[3]) && isFiniteNumber(p[4]))) &&
         isFiniteNumber(p[0]) &&
         isFiniteNumber(p[1]) &&
         isFiniteNumber(p[2]) &&

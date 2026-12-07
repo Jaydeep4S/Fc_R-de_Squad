@@ -1,23 +1,14 @@
 import express from "express";
 import crypto from "node:crypto";
-import jwt from "jsonwebtoken";
 import { getRow, insertRow, readTable, run, supabase } from "../db.js";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { rateLimit } from "../middleware/rateLimit.js";
 import { logAudit, riderActor } from "../lib/audit.js";
+import { bearerToken, verifyAdminToken } from "../middleware/auth.js";
 
 const router = express.Router();
 const raiseLimiter = rateLimit({ windowMs: 10 * 60 * 1000, max: 5 });
 
-function adminFrom(req) {
-  const header = req.headers.authorization || "";
-  if (!header.startsWith("Bearer ")) return null;
-  try {
-    return jwt.verify(header.slice(7), process.env.JWT_SECRET);
-  } catch {
-    return null;
-  }
-}
 
 router.post("/", raiseLimiter, asyncHandler(async (req, res) => {
   const { riderId, lat, lng, message } = req.body || {};
@@ -59,7 +50,8 @@ router.post("/", raiseLimiter, asyncHandler(async (req, res) => {
     riderId,
     ...riderActor(rider),
     action: "help_requested",
-    details: hasLocation ? `SOS raised at ${lat.toFixed(5)}, ${lng.toFixed(5)}` : "SOS raised (no location)",
+    details: (hasLocation ? `SOS raised at ${lat.toFixed(5)}, ${lng.toFixed(5)}` : "SOS raised (no location)") +
+      (row.message ? `: ${row.message}` : ""),
   });
   res.status(201).json({ id });
 }));
@@ -86,9 +78,35 @@ router.get("/active", asyncHandler(async (_req, res) => {
   res.json(rows);
 }));
 
+// Where SOS alerts were raised: every unresolved one, plus those resolved in
+// the last RECENT_HOURS. Riders who missed the alarm still see the spot on
+// their map and get a heads-up when they reach it.
+const RECENT_HOURS = 12;
+router.get("/spots", asyncHandler(async (_req, res) => {
+  const since = new Date(Date.now() - RECENT_HOURS * 3600 * 1000).toISOString();
+  const [riderRows, alerts] = await Promise.all([
+    readTable("riders"),
+    run(
+      supabase.from("alerts").select("id, riderId, lat, lng, message, createdAt, resolvedAt")
+        .not("lat", "is", null).or(`resolvedAt.is.null,resolvedAt.gte.${since}`)
+        .order("createdAt", { ascending: false }).limit(200)
+    ),
+  ]);
+  const riders = new Map(riderRows.map((rider) => [rider.id, rider]));
+  res.json(alerts.map((alert) => {
+    const rider = riders.get(alert.riderId);
+    return {
+      ...alert,
+      riderName: rider?.name ?? "Unknown rider",
+      bibNumber: rider?.bibNumber ?? null,
+      active: !alert.resolvedAt,
+    };
+  }));
+}));
+
 router.post("/:id/resolve", asyncHandler(async (req, res) => {
   const { riderId } = req.body || {};
-  const admin = adminFrom(req);
+  const admin = await verifyAdminToken(bearerToken(req));
 
   const alert = await getRow("alerts", "id", req.params.id);
   if (!alert) return res.status(404).json({ error: "Alert not found." });
@@ -106,7 +124,7 @@ router.post("/:id/resolve", asyncHandler(async (req, res) => {
   if (updated) {
     const rider = await getRow("riders", "id", alert.riderId);
     const actor = admin
-      ? { actorType: "admin", actorId: admin.username, actorName: admin.username }
+      ? { actorType: "admin", actorId: admin.riderId || admin.username, actorName: admin.name }
       : rider
         ? riderActor(rider)
         : { actorType: "rider", actorId: alert.riderId };

@@ -18,6 +18,8 @@ export const AUDIT_ACTIONS = {
   link_lookup: { icon: "🔎", label: "Tracker link recovered" },
   admin_login: { icon: "🔐", label: "Admin login" },
   admin_login_failed: { icon: "⚠️", label: "Failed admin login" },
+  admin_granted: { icon: "👑", label: "Made admin" },
+  admin_revoked: { icon: "🚴", label: "Changed back to rider" },
 };
 
 export default function AuditList({ entries, showRider = true }) {

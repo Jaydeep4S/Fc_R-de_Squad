@@ -110,9 +110,11 @@ export default function AlertCenter() {
             <p className={`font-display text-lg font-extrabold ${muted ? "text-red-700" : "text-white"}`}>
               🆘 {a.riderName} {a.bibNumber ? `#${a.bibNumber}` : ""} needs help
             </p>
+            {a.message && (
+              <p className={`font-display text-base font-bold ${muted ? "text-red-800" : "text-white"}`}>{a.message}</p>
+            )}
             <p className={`text-xs ${muted ? "text-red-600" : "text-white/90"}`}>
               {formatRelativeTime(a.createdAt)}
-              {a.message ? ` · "${a.message}"` : ""}
               {a.lat != null && (
                 <>
                   {" · "}

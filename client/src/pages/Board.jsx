@@ -51,7 +51,7 @@ export default function Board() {
         ]}
       />
 
-      <div className="mx-auto max-w-2xl px-4 py-6">
+      <div data-tour="board-list" className="mx-auto max-w-2xl px-4 py-6">
         {loading && <p className="text-center text-muted">Loading riders…</p>}
         {error && <p className="text-center font-bold text-red-500">{error}</p>}
 

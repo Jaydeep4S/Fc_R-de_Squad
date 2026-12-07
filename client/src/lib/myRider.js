@@ -10,6 +10,26 @@ export function getMyRiderId() {
   }
 }
 
+// The admin's own rider profile on this device, so they can ride too.
+const ADMIN_KEY = "fc_admin_rider_id";
+
+export function getAdminRiderId() {
+  try {
+    return localStorage.getItem(ADMIN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setAdminRiderId(id) {
+  try {
+    localStorage.setItem(ADMIN_KEY, id);
+    localStorage.setItem(KEY, id);
+  } catch {
+    // storage unavailable — the My Ride shortcut just won't remember them
+  }
+}
+
 export function setMyRiderId(id) {
   try {
     localStorage.setItem(KEY, id);

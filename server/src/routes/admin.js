@@ -5,16 +5,63 @@ import crypto from "node:crypto";
 import jwt from "jsonwebtoken";
 import { getRow, insertRow, nextBibNumber, readPages, readTable, run, supabase, updateRow } from "../db.js";
 import { asyncHandler } from "../lib/asyncHandler.js";
-import { requireAdmin } from "../middleware/auth.js";
+import { requireAdmin, requireOwner } from "../middleware/auth.js";
+import { rateLimit } from "../middleware/rateLimit.js";
+import {
+  ROLES_TABLE_MISSING, adminRiderIds, birthDateKey, getAdminRole, isMissingTable, normalizeMobile,
+} from "../lib/adminRoles.js";
 import { photosDir, photoUpload, validateRiderInput } from "../lib/riderShared.js";
 import { logAudit, adminActor, riderLabel } from "../lib/audit.js";
+import { liveSnapshot, publicLiveRow } from "../lib/liveSquad.js";
 
 const router = express.Router();
 const REVIEW_STATUSES = ["approved", "rejected", "removed"];
 const AUDIENCES = ["approved", "pending", "all", "selected"];
+const SESSION_LENGTH = "12h";
+const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 10 });
 
-router.post("/login", asyncHandler(async (req, res) => {
-  const { username, password } = req.body || {};
+// A rider admin logs in with their mobile number and the date of birth on
+// their profile. Returns { rider, role }, or null.
+async function riderAdminLogin(mobile, birthDate) {
+  const riders = await run(
+    supabase.from("riders").select("id, name, bibNumber, status, birthDate").eq("mobileNumber", mobile)
+  );
+  for (const rider of riders) {
+    if (rider.status !== "approved" || birthDateKey(rider.birthDate) !== birthDate) continue;
+    const role = await getAdminRole(rider.id);
+    if (role) return { rider, role };
+  }
+  return null;
+}
+
+router.post("/login", loginLimiter, asyncHandler(async (req, res) => {
+  const { username, password, mobileNumber, birthDate } = req.body || {};
+
+  if (mobileNumber !== undefined) {
+    const mobile = normalizeMobile(mobileNumber);
+    const dob = birthDateKey(birthDate);
+    const match = mobile && dob ? await riderAdminLogin(mobile, dob) : null;
+    if (!match) {
+      void logAudit({
+        actorType: "admin",
+        actorId: mobile,
+        actorName: mobile,
+        action: "admin_login_failed",
+        details: `Failed rider-admin login from ${req.ip}`,
+      });
+      return res.status(401).json({ error: "No admin found with that mobile number and date of birth." });
+    }
+    const { rider, role } = match;
+    const token = jwt.sign(
+      { role: "rider", riderId: rider.id, username: mobile, grantedAt: role.grantedAt },
+      process.env.JWT_SECRET,
+      { expiresIn: SESSION_LENGTH }
+    );
+    const name = riderLabel(rider);
+    void logAudit({ riderId: rider.id, actorType: "admin", actorId: rider.id, actorName: name, action: "admin_login", details: `Logged in from ${req.ip}` });
+    return res.json({ token, admin: { role: "rider", riderId: rider.id, name } });
+  }
+
   if (username !== process.env.ADMIN_USERNAME || password !== process.env.ADMIN_PASSWORD) {
     const tried = typeof username === "string" ? username.slice(0, 60) : null;
     void logAudit({
@@ -27,10 +74,24 @@ router.post("/login", asyncHandler(async (req, res) => {
     return res.status(401).json({ error: "Invalid username or password." });
   }
 
-  const token = jwt.sign({ username }, process.env.JWT_SECRET, { expiresIn: "12h" });
+  const token = jwt.sign({ role: "owner", username }, process.env.JWT_SECRET, { expiresIn: SESSION_LENGTH });
   void logAudit({ actorType: "admin", actorId: username, actorName: username, action: "admin_login", details: `Logged in from ${req.ip}` });
-  res.json({ token });
+  res.json({ token, admin: { role: "owner", riderId: null, name: username } });
 }));
+
+// Who is logged in: the main admin ("owner") or a rider admin ("rider").
+router.get("/me", requireAdmin, (req, res) => {
+  const { role, name, riderId } = req.admin;
+  res.json({ role, name, riderId });
+});
+
+// Rider admins can't act on other admins; only the main admin can.
+async function guardAdminTarget(req, res, riderId) {
+  if (req.admin.role === "owner") return true;
+  if (!(await getAdminRole(riderId))) return true;
+  res.status(403).json({ error: "This rider is an admin. Only the main admin can change or delete them." });
+  return false;
+}
 
 router.get("/stats", requireAdmin, asyncHandler(async (_req, res) => {
   const [riders, rides] = await Promise.all([readTable("riders"), readTable("rides")]);
@@ -51,7 +112,8 @@ router.get("/riders", requireAdmin, asyncHandler(async (req, res) => {
     if (valid.includes(status)) query = query.eq("status", status);
     return query.range(from, to);
   });
-  res.json(rows.map(({ photoPath: _photo, ...rest }) => rest));
+  const admins = await adminRiderIds();
+  res.json(rows.map(({ photoPath: _photo, ...rest }) => ({ ...rest, isAdmin: admins.has(rest.id) })));
 }));
 
 router.post("/riders", requireAdmin, photoUpload.single("profilePhoto"), asyncHandler(async (req, res) => {
@@ -92,12 +154,55 @@ router.get("/riders/:id", requireAdmin, asyncHandler(async (req, res) => {
   const row = await getRow("riders", "id", req.params.id);
   if (!row) return res.status(404).json({ error: "Not found." });
   const { photoPath: _photo, ...rest } = row;
-  res.json(rest);
+  const role = await getAdminRole(row.id);
+  res.json({ ...rest, isAdmin: !!role, adminSince: role?.grantedAt || null });
+}));
+
+// Mark an approved rider as an admin.
+router.put("/riders/:id/admin", requireAdmin, requireOwner, asyncHandler(async (req, res) => {
+  const rider = await getRow("riders", "id", req.params.id);
+  if (!rider) return res.status(404).json({ error: "Not found." });
+  if (rider.status !== "approved") {
+    return res.status(400).json({ error: "Approve this rider before making them an admin." });
+  }
+
+  const existing = await getAdminRole(rider.id);
+  if (existing) return res.json({ ok: true, isAdmin: true, adminSince: existing.grantedAt });
+
+  const row = { riderId: rider.id, grantedBy: req.admin.name, grantedAt: new Date().toISOString() };
+  const { error } = await supabase.from("admin_roles").insert(row);
+  if (error) {
+    if (isMissingTable(error)) return res.status(503).json({ error: ROLES_TABLE_MISSING });
+    throw error;
+  }
+
+  void logAudit({ riderId: rider.id, ...adminActor(req), action: "admin_granted", details: `Made ${riderLabel(rider)} an admin` });
+  res.json({ ok: true, isAdmin: true, adminSince: row.grantedAt });
+}));
+
+async function revokeAdmin(req, rider, reason) {
+  const { data, error } = await supabase.from("admin_roles").delete().eq("riderId", rider.id).select();
+  if (error) {
+    if (isMissingTable(error)) return false;
+    throw error;
+  }
+  if (data.length === 0) return false;
+  void logAudit({ riderId: rider.id, ...adminActor(req), action: "admin_revoked", details: `${riderLabel(rider)} is a rider again${reason}` });
+  return true;
+}
+
+// Change an admin back to an ordinary rider. Their admin session ends at once.
+router.delete("/riders/:id/admin", requireAdmin, requireOwner, asyncHandler(async (req, res) => {
+  const rider = await getRow("riders", "id", req.params.id);
+  if (!rider) return res.status(404).json({ error: "Not found." });
+  await revokeAdmin(req, rider, "");
+  res.json({ ok: true, isAdmin: false });
 }));
 
 router.delete("/riders/:id", requireAdmin, asyncHandler(async (req, res) => {
   const row = await getRow("riders", "id", req.params.id);
   if (!row) return res.status(404).json({ error: "Not found." });
+  if (!(await guardAdminTarget(req, res, row.id))) return;
 
   const { error } = await supabase.from("riders").delete().eq("id", row.id);
   if (error) throw error;
@@ -137,6 +242,7 @@ router.patch("/riders/:id", requireAdmin, asyncHandler(async (req, res) => {
 
   const rider = await getRow("riders", "id", req.params.id);
   if (!rider) return res.status(404).json({ error: "Not found." });
+  if (!(await guardAdminTarget(req, res, rider.id))) return;
   const previousStatus = rider.status;
   const updated = await updateRow("riders", rider.id, {
     status,
@@ -152,6 +258,8 @@ router.patch("/riders/:id", requireAdmin, asyncHandler(async (req, res) => {
     action: status,
     details: `${riderLabel(updated)}: ${previousStatus} → ${status}${reviewNote ? ` (${reviewNote})` : ""}`,
   });
+  // Only approved riders can be admins.
+  if (status !== "approved") await revokeAdmin(req, updated, ` (${status})`);
   res.json({ ok: true });
 }));
 
@@ -271,32 +379,8 @@ router.get("/audit", requireAdmin, asyncHandler(async (req, res) => {
 }));
 
 router.get("/live", requireAdmin, asyncHandler(async (_req, res) => {
-  const [allRiders, locations] = await Promise.all([readTable("riders"), readTable("locations")]);
-  const riders = allRiders.filter((rider) => rider.status === "approved");
-  const latest = new Map();
-  for (const location of locations) {
-    const current = latest.get(location.riderId);
-    if (!current || location.recordedAt > current.recordedAt) latest.set(location.riderId, location);
-  }
-
-  const rows = riders.map((rider) => {
-    const loc = latest.get(rider.id);
-    return {
-      riderId: rider.id,
-      name: rider.name,
-      bibNumber: rider.bibNumber,
-      mobileNumber: rider.mobileNumber,
-      lat: loc?.lat ?? null,
-      lng: loc?.lng ?? null,
-      recordedAt: loc?.recordedAt ?? null,
-    };
-  }).sort((a, b) => {
-    if (!a.recordedAt && !b.recordedAt) return (a.bibNumber ?? 0) - (b.bibNumber ?? 0);
-    if (!a.recordedAt) return 1;
-    if (!b.recordedAt) return -1;
-    return new Date(b.recordedAt) - new Date(a.recordedAt);
-  });
-  res.json(rows);
+  const rows = await liveSnapshot();
+  res.json(rows.map((row) => ({ ...publicLiveRow(row), mobileNumber: row.rider.mobileNumber })));
 }));
 
 router.get("/live/:riderId/trail", requireAdmin, asyncHandler(async (req, res) => {

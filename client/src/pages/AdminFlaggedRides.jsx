@@ -33,8 +33,8 @@ export default function AdminFlaggedRides() {
         <div>
           <h1 className="font-display text-2xl font-extrabold text-ink">Flagged Rides 🚩</h1>
           <p className="text-sm text-muted">
-            Rides with a sustained stretch well above normal cycling speed — worth a second look
-            before trusting the distance.
+            Rides over the 25 km/h speed limit: an average above 25 km/h, or a full minute above
+            it. Worth a second look before trusting the distance.
           </p>
         </div>
         <Link to="/admin/dashboard" className="btn-ghost px-4 py-2 text-sm">

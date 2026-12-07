@@ -122,7 +122,7 @@ export default function Register() {
 
       <div className="mx-auto max-w-xl px-4 py-6">
         <form onSubmit={handleSubmit} className="card space-y-5 p-5 sm:p-6">
-        <div className="flex flex-col items-center">
+        <div data-tour="register-photo" className="flex flex-col items-center">
           <label className="group relative cursor-pointer">
             <div className="flex h-24 w-24 items-center justify-center overflow-hidden rounded-full bg-surface shadow-softSm ring-4 ring-white">
               {photoPreview ? (
@@ -155,7 +155,7 @@ export default function Register() {
           />
         </Field>
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div data-tour="register-private" className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <Field label="Mobile number">
             <input
               className="input"
@@ -255,7 +255,7 @@ export default function Register() {
           <p className="rounded-2xl bg-red-100 p-3 text-sm font-bold text-red-600">{error}</p>
         )}
 
-        <button type="submit" disabled={submitting} className="btn-primary w-full py-3 text-lg">
+        <button data-tour="register-submit" type="submit" disabled={submitting} className="btn-primary w-full py-3 text-lg">
           {submitting ? "Submitting…" : "Submit registration 🔥"}
         </button>
         </form>

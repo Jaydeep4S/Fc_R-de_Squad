@@ -85,6 +85,29 @@ create table if not exists public.messages (
 );
 create index if not exists idx_messages_time on public.messages ("createdAt");
 
+-- The ride's destination pin. The active one has no "clearedAt"; older ones
+-- are kept as a record.
+create table if not exists public.destinations (
+  id text primary key,
+  name text not null,
+  note text,
+  lat double precision not null,
+  lng double precision not null,
+  "setBy" text,
+  "createdAt" text not null,
+  "clearedAt" text,
+  "clearedBy" text
+);
+create index if not exists idx_destinations_active on public.destinations ("createdAt") where "clearedAt" is null;
+
+-- Riders the main admin has marked as admins. They log in with their mobile
+-- number and date of birth.
+create table if not exists public.admin_roles (
+  "riderId" text primary key references public.riders(id) on delete cascade,
+  "grantedBy" text,
+  "grantedAt" text not null
+);
+
 create or replace function public.next_bib_number()
 returns bigint
 language sql
@@ -126,11 +149,13 @@ alter table public.alerts enable row level security;
 alter table public.counters enable row level security;
 alter table public.audit_logs enable row level security;
 alter table public.messages enable row level security;
+alter table public.destinations enable row level security;
+alter table public.admin_roles enable row level security;
 
 revoke all on public.riders, public.rides, public.locations, public.alerts,
-  public.counters, public.audit_logs, public.messages from anon, authenticated;
+  public.counters, public.audit_logs, public.messages, public.destinations, public.admin_roles from anon, authenticated;
 grant all on public.riders, public.rides, public.locations, public.alerts,
-  public.counters, public.audit_logs, public.messages to service_role;
+  public.counters, public.audit_logs, public.messages, public.destinations, public.admin_roles to service_role;
 revoke all on function public.next_bib_number() from public, anon, authenticated;
 grant execute on function public.next_bib_number() to service_role;
 revoke all on function public.save_location_points(jsonb, text) from public, anon, authenticated;

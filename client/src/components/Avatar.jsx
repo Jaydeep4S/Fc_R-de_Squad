@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-function initials(name) {
+export function initials(name) {
   return name
     .split(" ")
     .filter(Boolean)

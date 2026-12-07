@@ -4,6 +4,8 @@ import { api, getAdminToken, setAdminToken } from "../api.js";
 import Avatar from "../components/Avatar.jsx";
 import StatusBadge from "../components/StatusBadge.jsx";
 import AdminCallButtons from "../components/AdminCallButtons.jsx";
+import { getAdminRiderId } from "../lib/myRider.js";
+import { useAdminMe } from "../lib/useAdminMe.js";
 
 const TABS = [
   { key: "all", label: "All riders", icon: "📋" },
@@ -15,11 +17,29 @@ const TABS = [
 
 const TOOL_LINKS = [
   { to: "/admin/live", label: "Live Map", short: "Live", icon: "🛰️", tone: "bg-night text-white hover:opacity-90" },
+  { to: "/admin/destination", label: "Destination", short: "Destination", icon: "📍", tone: "bg-amber-100 text-amber-800 hover:bg-amber-200" },
   { to: "/admin/help", label: "Help Desk", short: "Help", icon: "🆘", tone: "bg-red-600 text-white hover:opacity-90" },
   { to: "/admin/messages", label: "Bulk Message", short: "Message", icon: "📢", tone: "bg-primary/10 text-primary hover:bg-primary/20" },
   { to: "/admin/audit", label: "Audit Log", short: "Audit", icon: "📜", tone: "bg-surface text-ink hover:bg-black/5" },
   { to: "/admin/flagged", label: "Flagged Rides", short: "Flagged", icon: "🚩", tone: "bg-red-50 text-red-600 hover:bg-red-100" },
 ];
+
+// Matches a rider by name, mobile or emergency number, bib or city. Digits in
+// the query are compared ignoring spaces and dashes, so "98765 43210" works.
+function matchesSearch(r, query) {
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+  const digits = q.replace(/\D/g, "");
+  const words = q.replace(/^#/, "");
+  if (words === "admin" || words === "admins") return !!r.isAdmin;
+  if (r.name.toLowerCase().includes(words) || r.city?.toLowerCase().includes(words)) return true;
+  if (r.bibNumber != null && String(r.bibNumber) === words) return true;
+  return (
+    digits.length >= 3 &&
+    digits.length === q.replace(/[\s\-+()]/g, "").length &&
+    [r.mobileNumber, r.emergencyMobileNumber].some((n) => n?.includes(digits))
+  );
+}
 
 function calcAge(birthDate) {
   const dob = new Date(birthDate);
@@ -49,7 +69,11 @@ export default function AdminDashboard() {
   const [error, setError] = useState("");
   const [busyId, setBusyId] = useState(null);
   const [copiedId, setCopiedId] = useState(null);
+  const [search, setSearch] = useState("");
+  const me = useAdminMe();
   const navigate = useNavigate();
+  const adminRiderId = getAdminRiderId();
+  const myRideTo = adminRiderId ? `/rides/${adminRiderId}` : "/admin/riders/new?me=1";
 
   const bounceToLogin = useCallback(
     (message) => {
@@ -130,6 +154,8 @@ export default function AdminDashboard() {
     }
   }
 
+  const shown = riders.filter((r) => matchesSearch(r, search));
+
   function logout() {
     setAdminToken(null);
     navigate("/admin");
@@ -144,9 +170,16 @@ export default function AdminDashboard() {
               <span className="flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br from-primary to-primaryDark text-base">
                 🛠️
               </span>
-              <span className="font-display font-extrabold text-ink">Admin</span>
+              <div className="min-w-0">
+                <p className="font-display font-extrabold text-ink">Admin</p>
+                {me && (
+                  <p className="truncate text-xs text-muted">
+                    {me.role === "owner" ? "Main admin" : `👑 ${me.name}`}
+                  </p>
+                )}
+              </div>
             </div>
-            <nav className="flex flex-col gap-1">
+            <nav data-tour="admin-tabs" className="flex flex-col gap-1">
               {TABS.map((t) => (
                 <button
                   key={t.key}
@@ -161,6 +194,14 @@ export default function AdminDashboard() {
               ))}
             </nav>
             <Link
+              data-tour="admin-my-ride"
+              to={myRideTo}
+              className="mt-2 flex items-center gap-3 rounded-2xl bg-gradient-to-r from-primary to-primaryDark px-3 py-2.5 text-left font-display text-sm font-bold text-white shadow-softSm transition hover:opacity-90"
+            >
+              🚴 My Ride
+            </Link>
+            <Link
+              data-tour="admin-add"
               to="/admin/riders/new"
               className="mt-2 flex items-center gap-3 rounded-2xl bg-primary px-3 py-2.5 text-left font-display text-sm font-bold text-white transition hover:opacity-90"
             >
@@ -169,6 +210,7 @@ export default function AdminDashboard() {
             {TOOL_LINKS.map((l) => (
               <Link
                 key={l.to}
+                data-tour={`admin-tool-${l.short.toLowerCase()}`}
                 to={l.to}
                 className={`mt-2 flex items-center gap-3 rounded-2xl px-3 py-2.5 text-left font-display text-sm font-bold transition ${l.tone}`}
               >
@@ -185,17 +227,27 @@ export default function AdminDashboard() {
 
           <div className="lg:hidden">
             <div className="flex items-center justify-between gap-2">
-              <h1 className="font-display text-2xl font-extrabold text-ink">Admin 🛠️</h1>
+              <div className="min-w-0">
+                <h1 className="font-display text-2xl font-extrabold text-ink">Admin 🛠️</h1>
+                {me && (
+                  <p className="truncate text-xs text-muted">
+                    Logged in as {me.role === "owner" ? "main admin" : `👑 ${me.name}`}
+                  </p>
+                )}
+              </div>
               <button onClick={logout} className="btn-ghost px-4 py-2 text-sm">
                 Log out
               </button>
             </div>
             <div className="mt-3 flex flex-wrap gap-2">
-              <Link to="/admin/riders/new" className="pill bg-primary px-3 py-2 text-white">
+              <Link data-tour="admin-my-ride" to={myRideTo} className="pill bg-gradient-to-r from-primary to-primaryDark px-3 py-2 text-white">
+                🚴 My Ride
+              </Link>
+              <Link data-tour="admin-add" to="/admin/riders/new" className="pill bg-primary px-3 py-2 text-white">
                 ➕ Add
               </Link>
               {TOOL_LINKS.map((l) => (
-                <Link key={l.to} to={l.to} className={`pill px-3 py-2 ${l.tone}`}>
+                <Link key={l.to} data-tour={`admin-tool-${l.short.toLowerCase()}`} to={l.to} className={`pill px-3 py-2 ${l.tone}`}>
                   {l.icon} {l.short}
                 </Link>
               ))}
@@ -205,7 +257,7 @@ export default function AdminDashboard() {
 
         <div className="min-w-0 flex-1">
           {stats && (
-            <div className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+            <div data-tour="admin-stats" className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
               <StatCard icon="📋" label="Total" value={stats.total} tone="bg-primary/10 text-primary" />
               <StatCard icon="⏳" label="Pending" value={stats.pending} tone="bg-amber-100 text-amber-600" />
               <StatCard icon="✅" label="Approved" value={stats.approved} tone="bg-emerald-100 text-emerald-600" />
@@ -216,7 +268,7 @@ export default function AdminDashboard() {
             </div>
           )}
 
-          <div className="mb-5 flex gap-2 overflow-x-auto lg:hidden">
+          <div data-tour="admin-tabs" className="mb-5 flex gap-2 overflow-x-auto lg:hidden">
             {TABS.map((t) => (
               <button
                 key={t.key}
@@ -230,19 +282,45 @@ export default function AdminDashboard() {
             ))}
           </div>
 
+          <div data-tour="admin-search" className="mb-4">
+            <div className="relative">
+              <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-muted">🔍</span>
+              <input
+                type="search"
+                className="input !pl-11"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search by name, phone, bib or city"
+                aria-label="Search riders"
+              />
+            </div>
+            {search.trim() && (
+              <p className="mt-2 flex flex-wrap items-center gap-2 px-1 text-xs text-muted">
+                {shown.length} of {riders.length} {tab === "all" ? "riders" : `${tab} riders`} match
+                {tab !== "all" && (
+                  <button onClick={() => setTab("all")} className="font-bold text-primary">
+                    Search all riders →
+                  </button>
+                )}
+              </p>
+            )}
+          </div>
+
           {loading && <p className="text-center text-muted">Loading…</p>}
           {error && (
             <p className="mb-4 rounded-2xl bg-red-100 p-3 text-sm font-bold text-red-600">{error}</p>
           )}
 
-          {!loading && riders.length === 0 && (
+          {!loading && shown.length === 0 && (
             <div className="card p-8 text-center">
-              <p className="font-display font-bold text-ink">No riders here.</p>
+              <p className="font-display font-bold text-ink">
+                {riders.length > 0 ? `No riders match "${search.trim()}".` : "No riders here."}
+              </p>
             </div>
           )}
 
           <div className="space-y-4">
-            {riders.map((r) => (
+            {shown.map((r) => (
               <div key={r.id} className="card p-5">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <Link to={`/admin/riders/${r.id}`} className="flex items-center gap-3">
@@ -251,6 +329,9 @@ export default function AdminDashboard() {
                       <p className="font-display text-lg font-bold text-ink hover:underline">
                         {r.name} {r.bibNumber ? <span className="text-muted">#{r.bibNumber}</span> : null}
                       </p>
+                      {r.isAdmin && (
+                        <span className="pill mt-1 inline-block bg-amber-100 px-2 py-0.5 text-xs text-amber-700">👑 Admin</span>
+                      )}
                       <p className="text-sm text-muted">
                         Submitted {new Date(r.createdAt).toLocaleString()}
                       </p>
@@ -272,7 +353,7 @@ export default function AdminDashboard() {
                   )}
                 </div>
 
-                <div className="mt-4 flex flex-wrap gap-2">
+                <div data-tour="admin-rider-actions" className="mt-4 flex flex-wrap gap-2">
                   <AdminCallButtons
                     riderId={r.id}
                     mobileNumber={r.mobileNumber}
@@ -296,7 +377,7 @@ export default function AdminDashboard() {
                       ✅ Approve
                     </button>
                   )}
-                  {r.status !== "rejected" && (
+                  {(!r.isAdmin || me?.role === "owner") && r.status !== "rejected" && (
                     <button
                       onClick={() => review(r.id, "rejected")}
                       disabled={busyId === r.id}
@@ -305,7 +386,7 @@ export default function AdminDashboard() {
                       ❌ Reject
                     </button>
                   )}
-                  {r.status === "approved" && (
+                  {(!r.isAdmin || me?.role === "owner") && r.status === "approved" && (
                     <button
                       onClick={() => review(r.id, "removed")}
                       disabled={busyId === r.id}
@@ -314,13 +395,15 @@ export default function AdminDashboard() {
                       🗑 Remove from board
                     </button>
                   )}
-                  <button
-                    onClick={() => deleteRider(r)}
-                    disabled={busyId === r.id}
-                    className="pill bg-red-600 px-3 py-1.5 text-white disabled:opacity-60"
-                  >
-                    Delete permanently
-                  </button>
+                  {(!r.isAdmin || me?.role === "owner") && (
+                    <button
+                      onClick={() => deleteRider(r)}
+                      disabled={busyId === r.id}
+                      className="pill bg-red-600 px-3 py-1.5 text-white disabled:opacity-60"
+                    >
+                      Delete permanently
+                    </button>
+                  )}
                 </div>
               </div>
             ))}

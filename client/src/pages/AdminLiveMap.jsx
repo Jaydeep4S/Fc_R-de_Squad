@@ -4,6 +4,8 @@ import { api, getAdminToken, setAdminToken } from "../api.js";
 import Avatar from "../components/Avatar.jsx";
 import LiveMap from "../components/LiveMap.jsx";
 import { formatRelativeTime } from "../lib/rideMath.js";
+import { useDestination } from "../lib/useDestination.js";
+import { useSosSpots } from "../lib/useSosSpots.js";
 
 const POLL_MS = 15000;
 const FIVE_MIN = 5 * 60 * 1000;
@@ -24,6 +26,8 @@ export default function AdminLiveMap() {
   const [error, setError] = useState("");
   const [selectedId, setSelectedId] = useState(null);
   const [trail, setTrail] = useState(null);
+  const destination = useDestination();
+  const sosSpots = useSosSpots();
 
   const load = useCallback(async () => {
     try {
@@ -62,7 +66,7 @@ export default function AdminLiveMap() {
     }
   }
 
-  const trackedCount = riders.filter((r) => r.recordedAt).length;
+  const onRoadCount = riders.filter((r) => r.onRoad).length;
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-6">
@@ -70,8 +74,8 @@ export default function AdminLiveMap() {
         <div>
           <h1 className="font-display text-2xl font-extrabold text-ink">Live Map 🛰️</h1>
           <p className="text-sm text-muted">
-            {trackedCount} of {riders.length} approved rider{riders.length === 1 ? "" : "s"} are
-            currently tracking. Refreshes every 15s.
+            {onRoadCount} of {riders.length} approved rider{riders.length === 1 ? "" : "s"} on the
+            road, furthest ride first. Refreshes every 15s.
           </p>
         </div>
         <Link to="/admin/dashboard" className="btn-ghost px-4 py-2 text-sm">
@@ -99,6 +103,8 @@ export default function AdminLiveMap() {
               trail={trail}
               selectedId={selectedId}
               onSelectRider={selectRider}
+              destination={destination}
+              sosSpots={sosSpots}
               height={460}
             />
           </div>
@@ -124,6 +130,11 @@ export default function AdminLiveMap() {
                       {status.label}
                       {r.recordedAt && ` · ${formatRelativeTime(r.recordedAt)}`}
                     </p>
+                    {r.onRoad && (
+                      <p className="text-xs font-bold text-primary">
+                        {r.rideKm.toFixed(1)} km this ride · {r.rideAvgKmh.toFixed(1)} km/h avg
+                      </p>
+                    )}
                   </div>
                   <a
                     href={`tel:${r.mobileNumber}`}

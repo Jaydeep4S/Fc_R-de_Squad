@@ -1,14 +1,18 @@
 import { useEffect, useRef } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
+import { addDestinationPin, addSosPin } from "../lib/mapPins.js";
+import { isBreakPoint } from "../lib/rideMath.js";
 
 const START_STYLE = { radius: 7, color: "#0f172a", weight: 2, fillColor: "#10b981", fillOpacity: 1 };
 const END_STYLE = { radius: 7, color: "#0f172a", weight: 2, fillColor: "#ef4444", fillOpacity: 1 };
 
-export default function RideMap({ points = [], height = 260, live = false }) {
+export default function RideMap({ points = [], height = 260, live = false, destination = null, sosSpots = [] }) {
   const containerRef = useRef(null);
   const mapRef = useRef(null);
   const layerRef = useRef(null);
+  const destLayerRef = useRef(null);
+  const sosLayerRef = useRef(null);
 
   useEffect(() => {
     const map = L.map(containerRef.current, { attributionControl: false });
@@ -18,6 +22,8 @@ export default function RideMap({ points = [], height = 260, live = false }) {
       attribution: "&copy; OpenStreetMap contributors",
     }).addTo(map);
     layerRef.current = L.layerGroup().addTo(map);
+    destLayerRef.current = L.layerGroup().addTo(map);
+    sosLayerRef.current = L.layerGroup().addTo(map);
     mapRef.current = map;
 
     return () => {
@@ -32,13 +38,24 @@ export default function RideMap({ points = [], height = 260, live = false }) {
     if (!map || !layer) return;
 
     layer.clearLayers();
-    if (points.length === 0) return;
+    if (points.length === 0) {
+      // Nothing ridden yet: show the destination if there is one.
+      if (destination) map.setView([destination.lat, destination.lng], 13);
+      return;
+    }
 
     // Points may carry a trailing timestamp ([lat, lng, epochMs]) for speed
     // analysis — Leaflet only wants [lat, lng] pairs.
     const latLngs = points.map(([lat, lng]) => [lat, lng]);
+    // A pause splits the route: don't draw a line across where the rider
+    // went while paused.
+    const stretches = [[]];
+    points.forEach((p, i) => {
+      if (i > 0 && isBreakPoint(p)) stretches.push([]);
+      stretches[stretches.length - 1].push(latLngs[i]);
+    });
 
-    const line = L.polyline(latLngs, { color: "#0D9488", weight: 4 }).addTo(layer);
+    const line = L.polyline(stretches, { color: "#0D9488", weight: 4 }).addTo(layer);
     L.circleMarker(latLngs[0], START_STYLE).addTo(layer);
     if (!live && latLngs.length > 1) {
       L.circleMarker(latLngs[latLngs.length - 1], END_STYLE).addTo(layer);
@@ -51,7 +68,21 @@ export default function RideMap({ points = [], height = 260, live = false }) {
     } else {
       map.setView(latLngs[0], 16);
     }
-  }, [points, live]);
+  }, [points, live, destination]);
+
+  useEffect(() => {
+    const layer = destLayerRef.current;
+    if (!layer) return;
+    layer.clearLayers();
+    if (destination) addDestinationPin(layer, destination);
+  }, [destination]);
+
+  useEffect(() => {
+    const layer = sosLayerRef.current;
+    if (!layer) return;
+    layer.clearLayers();
+    for (const spot of sosSpots) addSosPin(layer, spot);
+  }, [sosSpots]);
 
   return <div ref={containerRef} style={{ height }} className="w-full rounded-2xl" />;
 }

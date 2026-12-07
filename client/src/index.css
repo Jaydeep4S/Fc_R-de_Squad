@@ -38,3 +38,83 @@ body {
 .pill {
   @apply rounded-full px-3 py-1 text-xs font-bold;
 }
+
+/* Leaflet gives its panes z-indexes up to 1000. Keep them inside the map so
+   overlays like the SOS banner and the app tour stay on top of it. */
+.leaflet-container {
+  isolation: isolate;
+}
+
+/* Rider pins on the live maps: initials in a circle coloured by status. */
+.rider-pin {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  border: 2px solid #0f172a;
+  color: #fff;
+  font-family: "Baloo 2", sans-serif;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1;
+  text-shadow: 0 1px 2px rgba(15, 23, 42, 0.5);
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.35);
+}
+
+.rider-pin--selected {
+  border-width: 3px;
+  font-size: 14px;
+  box-shadow: 0 0 0 4px rgba(13, 148, 136, 0.35), 0 2px 8px rgba(15, 23, 42, 0.4);
+}
+
+/* The ride's destination flag on every map. */
+.dest-pin {
+  display: flex;
+  width: 36px;
+  height: 36px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  border: 3px solid #0f172a;
+  background: #fff;
+  font-size: 18px;
+  box-shadow: 0 0 0 4px rgba(239, 68, 68, 0.35), 0 2px 8px rgba(15, 23, 42, 0.4);
+}
+
+/* The admin's new, not-yet-saved destination pin. */
+.new-pin {
+  font-size: 32px;
+  line-height: 1;
+  filter: drop-shadow(0 2px 3px rgba(15, 23, 42, 0.45));
+}
+
+/* SOS spots on the maps: red and pulsing until resolved, then grey. */
+.sos-pin {
+  display: flex;
+  width: 34px;
+  height: 34px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  border: 3px solid #b91c1c;
+  background: #fff;
+  font-size: 16px;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.4);
+  animation: sos-pulse 1.4s ease-out infinite;
+}
+
+.sos-pin--resolved {
+  border-color: #94a3b8;
+  filter: grayscale(1);
+  opacity: 0.75;
+  animation: none;
+}
+
+@keyframes sos-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.6), 0 2px 8px rgba(15, 23, 42, 0.4); }
+  100% { box-shadow: 0 0 0 14px rgba(220, 38, 38, 0), 0 2px 8px rgba(15, 23, 42, 0.4); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sos-pin { animation: none; }
+}

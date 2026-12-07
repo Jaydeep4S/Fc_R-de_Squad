@@ -59,6 +59,32 @@ export const api = {
     return handle(res);
   },
 
+  // A rider the main admin marked as admin logs in with mobile + date of birth.
+  async adminRiderLogin(mobileNumber, birthDate) {
+    const res = await fetch(`${BASE}/admin/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mobileNumber, birthDate }),
+    });
+    return handle(res);
+  },
+
+  async adminMe() {
+    const res = await fetch(`${BASE}/admin/me`, { headers: authHeaders() });
+    return handle(res);
+  },
+
+  // Mark a rider as an admin. Main admin only.
+  async adminGrantAdmin(riderId) {
+    const res = await fetch(`${BASE}/admin/riders/${riderId}/admin`, { method: "PUT", headers: authHeaders() });
+    return handle(res);
+  },
+
+  async adminRevokeAdmin(riderId) {
+    const res = await fetch(`${BASE}/admin/riders/${riderId}/admin`, { method: "DELETE", headers: authHeaders() });
+    return handle(res);
+  },
+
   async adminStats() {
     const res = await fetch(`${BASE}/admin/stats`, { headers: authHeaders() });
     return handle(res);
@@ -142,12 +168,18 @@ export const api = {
     return handle(res);
   },
 
-  async createAlert(riderId, lat, lng) {
+  async createAlert(riderId, lat, lng, message) {
     const res = await fetch(`${BASE}/alerts`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ riderId, lat, lng }),
+      body: JSON.stringify({ riderId, lat, lng, message }),
     });
+    return handle(res);
+  },
+
+  // Where SOS alerts were raised: unresolved ones plus recently resolved.
+  async getSosSpots() {
+    const res = await fetch(`${BASE}/alerts/spots`);
     return handle(res);
   },
 
@@ -173,6 +205,20 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ callerId }),
     });
+    return handle(res);
+  },
+
+  // Best performers for the range [from, to) and overall up to `to`. Pass a
+  // null `from` for all time.
+  async getPerformance(from, to) {
+    const qs = new URLSearchParams(from ? { from, to } : { to });
+    const res = await fetch(`${BASE}/riders/performance?${qs}`);
+    return handle(res);
+  },
+
+  // Squad mates' live positions; the viewer must be an approved rider.
+  async getSquadLive(riderId) {
+    const res = await fetch(`${BASE}/riders/${riderId}/squad-live`);
     return handle(res);
   },
 
@@ -219,6 +265,25 @@ export const api = {
     if (before) qs.set("before", before);
     if (limit) qs.set("limit", String(limit));
     const res = await fetch(`${BASE}/admin/audit?${qs}`, { headers: authHeaders() });
+    return handle(res);
+  },
+
+  async getDestination() {
+    const res = await fetch(`${BASE}/destination`);
+    return handle(res);
+  },
+
+  async adminSetDestination({ name, note, lat, lng }) {
+    const res = await fetch(`${BASE}/destination`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", ...authHeaders() },
+      body: JSON.stringify({ name, note, lat, lng }),
+    });
+    return handle(res);
+  },
+
+  async adminClearDestination() {
+    const res = await fetch(`${BASE}/destination`, { method: "DELETE", headers: authHeaders() });
     return handle(res);
   },
 

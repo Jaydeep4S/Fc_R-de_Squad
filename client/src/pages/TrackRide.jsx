@@ -6,7 +6,22 @@ import RideMap from "../components/RideMap.jsx";
 import StatBlock from "../components/StatBlock.jsx";
 import RideHistoryList from "../components/RideHistoryList.jsx";
 import DateRangeFilter from "../components/DateRangeFilter.jsx";
-import { haversineKm, formatDuration, isWithinDateRange, formatRelativeTime } from "../lib/rideMath.js";
+import SquadLive from "../components/SquadLive.jsx";
+import Splits from "../components/Splits.jsx";
+import SosCard from "../components/SosCard.jsx";
+import DestinationCard from "../components/DestinationCard.jsx";
+import { useDestination } from "../lib/useDestination.js";
+import { useSosSpots } from "../lib/useSosSpots.js";
+import { useMyPosition } from "../lib/useMyPosition.js";
+import SosNearby from "../components/SosNearby.jsx";
+import {
+  haversineKm,
+  formatDuration,
+  isWithinDateRange,
+  formatRelativeTime,
+  movingSeconds,
+  AUTO_PAUSE_SECONDS,
+} from "../lib/rideMath.js";
 import {
   loadPendingLocations,
   savePendingLocations,
@@ -23,6 +38,28 @@ const SYNC_INTERVAL_MS = 20000;
 const LOCATION_BATCH_SIZE = 200;
 const STALE_RIDE_MS = 24 * 60 * 60 * 1000; // don't silently resume a days-old abandoned ride
 const MESSAGES_POLL_MS = 60000;
+// A new fix only counts as movement once it's this far from the last recorded
+// point (scaled with GPS accuracy, within these bounds). Smaller shifts are
+// GPS wobble while standing still, not distance ridden.
+const MIN_MOVE_M = 10;
+const MAX_MOVE_M = 25;
+const STILL_SPEED_MS = 0.5; // the phone's own speed reading below this = not moving
+// While standing still, keep re-sending the current spot this often so squad
+// mates and admins can see the rider is still there.
+const STILL_PING_MS = 60000;
+const FIX_FOR_SOS_MS = 8000;
+
+// One quick location reading, for an SOS raised while not tracking a ride.
+function currentFix() {
+  return new Promise((resolve) => {
+    if (!navigator.geolocation) return resolve(null);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => resolve([pos.coords.latitude, pos.coords.longitude]),
+      () => resolve(null),
+      { enableHighAccuracy: true, timeout: FIX_FOR_SOS_MS, maximumAge: 60000 }
+    );
+  });
+}
 
 function geoErrorMessage(err) {
   if (err.code === err.PERMISSION_DENIED) {
@@ -54,6 +91,14 @@ export default function TrackRide() {
   const [pendingCounts, setPendingCounts] = useState({ locations: 0, rides: 0 });
   const [syncFailedRide, setSyncFailedRide] = useState(null);
   const [myAlertId, setMyAlertId] = useState(() => localStorage.getItem(`fc_my_alert_${riderId}`));
+  const [myAlertMessage, setMyAlertMessage] = useState(() => localStorage.getItem(`fc_my_alert_msg_${riderId}`) || "");
+  const [speedKmh, setSpeedKmh] = useState(0);
+  // Manual pause: { pausedAt } while paused; { pausedAt, resumedAt } after
+  // Resume until the next GPS fix starts a fresh stretch of the ride.
+  const [pause, setPauseState] = useState(null);
+  const [weakGpsM, setWeakGpsM] = useState(null);
+  const destination = useDestination();
+  const sosSpots = useSosSpots();
   const [sosBusy, setSosBusy] = useState(false);
   const [sosError, setSosError] = useState("");
   const [dateFrom, setDateFrom] = useState("");
@@ -63,6 +108,9 @@ export default function TrackRide() {
   const watchIdRef = useRef(null);
   const startTimeRef = useRef(null);
   const distanceKmRef = useRef(0);
+  const pointsRef = useRef([]);
+  const lastPingMsRef = useRef(0);
+  const pauseRef = useRef(null);
   const pendingLocationsRef = useRef([]);
   const pendingRidesRef = useRef([]);
 
@@ -126,10 +174,12 @@ export default function TrackRide() {
   useEffect(() => {
     const saved = loadActiveRide(riderId);
     if (saved && saved.points?.length > 0 && Date.now() - saved.startedAtMs < STALE_RIDE_MS) {
+      pointsRef.current = saved.points;
       setPoints(saved.points);
       setDistanceKm(saved.distanceKm);
       distanceKmRef.current = saved.distanceKm;
       startTimeRef.current = saved.startedAtMs;
+      setPause(saved.pause || null);
       setNow(Date.now());
       setTracking(true);
       setResumedNotice(true);
@@ -152,8 +202,41 @@ export default function TrackRide() {
     };
   }, []);
 
-  const elapsedSeconds = tracking && startTimeRef.current ? Math.floor((now - startTimeRef.current) / 1000) : 0;
+  function setPause(next) {
+    pauseRef.current = next;
+    setPauseState(next);
+  }
+
+  function persistRide(nextPoints = pointsRef.current) {
+    saveActiveRide(riderId, {
+      points: nextPoints,
+      distanceKm: distanceKmRef.current,
+      startedAtMs: startTimeRef.current,
+      pause: pauseRef.current,
+    });
+  }
+
+  // Seconds of riding so far: moving time only. Manual pauses don't count, and
+  // the timer auto-pauses once the rider has gone AUTO_PAUSE_SECONDS without
+  // moving, picking up again when they move.
+  function rideSeconds(nowMs) {
+    if (!startTimeRef.current) return 0;
+    if (pause && !pause.resumedAt) return movingSeconds(points, startTimeRef.current, pause.pausedAt);
+    if (pause?.resumedAt) {
+      const sinceResume = Math.min(Math.max(0, (nowMs - pause.resumedAt) / 1000), AUTO_PAUSE_SECONDS);
+      return movingSeconds(points, startTimeRef.current, pause.pausedAt) + sinceResume;
+    }
+    return movingSeconds(points, startTimeRef.current, nowMs);
+  }
+
+  const myPosition = useMyPosition(points.length > 0 ? points[points.length - 1] : null);
+  const manuallyPaused = tracking && !!pause && !pause.resumedAt;
+  const lastActiveMs = pause?.resumedAt ?? (points.length > 0 ? points[points.length - 1][2] : null);
+  const autoPaused =
+    tracking && !manuallyPaused && lastActiveMs != null && now - lastActiveMs > AUTO_PAUSE_SECONDS * 1000;
+  const elapsedSeconds = tracking ? Math.floor(rideSeconds(now)) : 0;
   const liveAvgSpeed = elapsedSeconds > 0 ? distanceKm / (elapsedSeconds / 3600) : 0;
+  const currentSpeed = tracking && !autoPaused && !manuallyPaused ? speedKmh : 0;
 
   function updatePendingCounts() {
     setPendingCounts({
@@ -213,32 +296,91 @@ export default function TrackRide() {
     }
   }
 
+  function addPoint(point) {
+    const nextPoints = [...pointsRef.current, point];
+    pointsRef.current = nextPoints;
+    setPoints(nextPoints);
+    setDistanceKm(distanceKmRef.current);
+    persistRide(nextPoints);
+    lastPingMsRef.current = point[2];
+    queueLocation({ lat: point[0], lng: point[1], recordedAt: new Date(point[2]).toISOString() });
+  }
+
+  function pauseRide() {
+    // Pausing again before any fix since the last Resume: keep the original
+    // pause moment (the few seconds in between are too short to matter).
+    const pausedAt = pause?.resumedAt ? pause.pausedAt : Date.now();
+    setPause({ pausedAt });
+    setSpeedKmh(0);
+    persistRide();
+    setNow(Date.now());
+  }
+
+  function resumeRide() {
+    setPause({ pausedAt: pause.pausedAt, resumedAt: Date.now() });
+    persistRide();
+    setNow(Date.now());
+  }
+
   function armWatch() {
     watchIdRef.current = navigator.geolocation.watchPosition(
       (pos) => {
         setGeoError("");
-        const { latitude, longitude, accuracy } = pos.coords;
-        if (accuracy && accuracy > MIN_ACCURACY_M) return;
+        const { latitude, longitude, accuracy, speed } = pos.coords;
+        if (accuracy && accuracy > MIN_ACCURACY_M) {
+          // Too imprecise to measure a ride with (typical of laptops, or
+          // phones indoors). Say so instead of silently ignoring it.
+          setWeakGpsM(Math.round(accuracy));
+          return;
+        }
+        setWeakGpsM(null);
 
         const fixTimeMs = pos.timestamp || Date.now();
-        const nextPoint = [latitude, longitude, fixTimeMs];
-        const recordedAt = new Date(fixTimeMs).toISOString();
+        const fix = [latitude, longitude, fixTimeMs];
+        const prev = pointsRef.current;
+        const last = prev[prev.length - 1];
+        const hasSpeed = typeof speed === "number" && Number.isFinite(speed);
+        const paused = pauseRef.current;
 
-        setPoints((prev) => {
-          const nextPoints = [...prev, nextPoint];
-          if (prev.length > 0) {
-            distanceKmRef.current += haversineKm(prev[prev.length - 1], nextPoint);
+        if (paused && !paused.resumedAt) {
+          // Paused: nothing counts towards the ride, but squad mates still
+          // see where we are.
+          setSpeedKmh(0);
+          if (fixTimeMs - lastPingMsRef.current >= STILL_PING_MS) {
+            lastPingMsRef.current = fixTimeMs;
+            queueLocation({ lat: latitude, lng: longitude, recordedAt: new Date(fixTimeMs).toISOString() });
           }
-          setDistanceKm(distanceKmRef.current);
-          saveActiveRide(riderId, {
-            points: nextPoints,
-            distanceKm: distanceKmRef.current,
-            startedAtMs: startTimeRef.current,
-          });
-          return nextPoints;
-        });
+          return;
+        }
 
-        queueLocation({ lat: latitude, lng: longitude, recordedAt });
+        if (paused?.resumedAt) {
+          // First fix after Resume starts a fresh stretch right here: wherever
+          // the rider went while paused doesn't count as distance.
+          setPause(null);
+          setSpeedKmh(hasSpeed ? speed * 3.6 : 0);
+          addPoint([latitude, longitude, fixTimeMs, paused.pausedAt, paused.resumedAt]);
+          return;
+        }
+
+        if (last) {
+          const movedM = haversineKm(last, fix) * 1000;
+          const hours = (fixTimeMs - last[2]) / 3600000;
+          const sinceLastKmh = hours > 0 ? movedM / 1000 / hours : 0;
+          const thresholdM = Math.min(Math.max(accuracy || 0, MIN_MOVE_M), MAX_MOVE_M);
+          if (movedM < thresholdM || (hasSpeed && speed < STILL_SPEED_MS)) {
+            // Not really moving: don't add GPS wobble to the ride, but keep
+            // the squad's view of where we are fresh.
+            setSpeedKmh(hasSpeed ? speed * 3.6 : sinceLastKmh);
+            if (fixTimeMs - lastPingMsRef.current >= STILL_PING_MS) {
+              lastPingMsRef.current = fixTimeMs;
+              queueLocation({ lat: last[0], lng: last[1], recordedAt: new Date(fixTimeMs).toISOString() });
+            }
+            return;
+          }
+          distanceKmRef.current += movedM / 1000;
+          setSpeedKmh(hasSpeed ? speed * 3.6 : sinceLastKmh);
+        }
+        addPoint(fix);
       },
       (err) => setGeoError(geoErrorMessage(err)),
       { enableHighAccuracy: true, maximumAge: 5000, timeout: 30000 }
@@ -253,13 +395,18 @@ export default function TrackRide() {
     setGeoError("");
     setJustSaved(null);
     setResumedNotice(false);
+    pointsRef.current = [];
+    lastPingMsRef.current = 0;
     setPoints([]);
+    setSpeedKmh(0);
+    setWeakGpsM(null);
+    setPause(null);
     setDistanceKm(0);
     distanceKmRef.current = 0;
     startTimeRef.current = Date.now();
     setNow(Date.now());
     setTracking(true);
-    saveActiveRide(riderId, { points: [], distanceKm: 0, startedAtMs: startTimeRef.current });
+    persistRide([]);
     armWatch();
   }
 
@@ -268,16 +415,23 @@ export default function TrackRide() {
       navigator.geolocation.clearWatch(watchIdRef.current);
       watchIdRef.current = null;
     }
+    // Moving time only, same as the live timer.
+    const durationSeconds = Math.max(1, Math.round(rideSeconds(Date.now())));
     setTracking(false);
     setResumedNotice(false);
+    setPause(null);
+    setWeakGpsM(null);
 
     if (points.length < 2) {
-      setGeoError("That ride was too short to save — try tracking a bit longer.");
+      setGeoError(
+        points.length === 0
+          ? "No GPS position was recorded, so there's nothing to save. Allow location access and wait until the map shows your position before riding (a phone outdoors works best; laptops usually can't)."
+          : "That ride was too short to save — try tracking a bit longer."
+      );
       clearActiveRide(riderId);
       return;
     }
 
-    const durationSeconds = Math.max(1, Math.floor((Date.now() - startTimeRef.current) / 1000));
     const avgSpeedKmh = distanceKm / (durationSeconds / 3600);
     const payload = {
       riderId,
@@ -306,19 +460,22 @@ export default function TrackRide() {
     }
   }
 
-  async function sendSos() {
-    if (!window.confirm("Send a HELP alert to everyone on the ride? Every open screen will sound an alarm until silenced.")) {
-      return;
-    }
-    const last = points[points.length - 1];
+  // Returns true once the alert is raised, so the picker can close.
+  async function sendSos(message) {
     setSosBusy(true);
     setSosError("");
     try {
-      const { id } = await api.createAlert(riderId, last?.[0] ?? null, last?.[1] ?? null);
+      const last = pointsRef.current[pointsRef.current.length - 1];
+      const spot = last || (await currentFix());
+      const { id } = await api.createAlert(riderId, spot?.[0] ?? null, spot?.[1] ?? null, message);
       localStorage.setItem(`fc_my_alert_${riderId}`, id);
+      localStorage.setItem(`fc_my_alert_msg_${riderId}`, message);
       setMyAlertId(id);
+      setMyAlertMessage(message);
+      return true;
     } catch (err) {
-      setSosError(err.message);
+      setSosError(err instanceof TypeError ? "No signal — couldn't send the alert. Try again, or call someone directly." : err.message);
+      return false;
     } finally {
       setSosBusy(false);
     }
@@ -330,7 +487,9 @@ export default function TrackRide() {
     try {
       await api.resolveAlert(myAlertId, riderId);
       localStorage.removeItem(`fc_my_alert_${riderId}`);
+      localStorage.removeItem(`fc_my_alert_msg_${riderId}`);
       setMyAlertId(null);
+      setMyAlertMessage("");
     } catch (err) {
       setSosError(err.message);
     } finally {
@@ -354,6 +513,10 @@ export default function TrackRide() {
 
   const hasPending = pendingCounts.locations > 0 || pendingCounts.rides > 0;
   const filteredRides = rides.filter((r) => isWithinDateRange(r.startedAt, dateFrom, dateTo));
+  const totalKm = rides.reduce((sum, r) => sum + r.distanceKm, 0);
+  const totalSeconds = rides.reduce((sum, r) => sum + r.durationSeconds, 0);
+  const overallAvgKmh = totalSeconds > 0 ? totalKm / (totalSeconds / 3600) : 0;
+  const longestKm = rides.reduce((max, r) => Math.max(max, r.distanceKm), 0);
 
   return (
     <div>
@@ -403,7 +566,7 @@ export default function TrackRide() {
         )}
 
         {messages.length > 0 && (
-          <div className="card border-2 border-primary/30 p-5">
+          <div data-tour="tracker-messages" className="card border-2 border-primary/30 p-5">
             <p className="mb-3 font-display text-base font-extrabold text-ink">📢 Messages from the organisers</p>
             <ul className="space-y-2">
               {messages.slice(0, 5).map((m) => (
@@ -416,43 +579,66 @@ export default function TrackRide() {
           </div>
         )}
 
-        <div className="card border-2 border-red-200 p-5">
-          <p className="font-display text-base font-extrabold text-ink">Need help?</p>
-          <p className="mb-3 text-sm text-muted">
-            Raises an alarm on every rider's and admin's screen until someone silences it.
-          </p>
-          {myAlertId ? (
-            <div className="space-y-2">
-              <p className="rounded-2xl bg-red-100 p-3 text-sm font-bold text-red-700">
-                🆘 Help request sent — the group has been alerted.
-              </p>
-              <button
-                onClick={imSafe}
-                disabled={sosBusy}
-                className="w-full rounded-2xl bg-emerald-600 px-5 py-3 font-display text-lg font-bold text-white disabled:opacity-60"
-              >
-                ✅ I'm safe now
-              </button>
-            </div>
-          ) : (
-            <button
-              onClick={sendSos}
-              disabled={sosBusy}
-              className="w-full rounded-2xl bg-red-600 px-5 py-3 font-display text-lg font-bold text-white shadow-softSm disabled:opacity-60"
-            >
-              🆘 I need help
-            </button>
-          )}
-          {sosError && <p className="mt-2 text-sm font-bold text-red-600">{sosError}</p>}
+        <div data-tour="tracker-sos">
+          <SosCard
+            activeMessage={myAlertId ? myAlertMessage : undefined}
+            busy={sosBusy}
+            error={sosError}
+            onSend={sendSos}
+            onSafe={imSafe}
+          />
         </div>
 
-        <div className="card p-5">
-          <RideMap points={points} live={tracking} height={240} />
+        <SosNearby spots={sosSpots} position={myPosition} riderId={riderId} />
 
-          <div className="mt-4 grid grid-cols-3 gap-2">
-            <StatBlock label="Distance" value={distanceKm.toFixed(2)} unit="km" />
-            <StatBlock label="Avg Speed" value={liveAvgSpeed.toFixed(1)} unit="km/h" />
-            <StatBlock label="Time" value={formatDuration(elapsedSeconds)} />
+        {destination && (
+          <div data-tour="tracker-destination">
+            <DestinationCard destination={destination} position={myPosition} />
+          </div>
+        )}
+
+        <div data-tour="tracker-map" className="card p-5">
+          <RideMap points={points} live={tracking} height={240} destination={destination} sosSpots={sosSpots} />
+
+          {manuallyPaused && (
+            <p className="mt-4 rounded-2xl bg-amber-100 p-3 text-center text-sm font-bold text-amber-700">
+              ⏸ Paused. Time and distance are on hold. Tap Resume when you ride again.
+            </p>
+          )}
+          {autoPaused && (
+            <p className="mt-4 rounded-2xl bg-amber-100 p-3 text-center text-sm font-bold text-amber-700">
+              ⏸ Auto-paused — you haven't moved for {AUTO_PAUSE_SECONDS}s. The timer restarts when you
+              start moving.
+            </p>
+          )}
+          {tracking && !manuallyPaused && weakGpsM != null && (
+            <p className="mt-4 rounded-2xl bg-amber-100 p-3 text-center text-sm font-bold text-amber-700">
+              📡 GPS signal too weak to track (±{weakGpsM} m). Waiting for a more precise fix: go outdoors
+              with a clear view of the sky. Laptops usually can't track rides, so use your phone.
+            </p>
+          )}
+          {tracking && points.length === 0 && weakGpsM == null && !geoError && !manuallyPaused && (
+            <p className="mt-4 rounded-2xl bg-surface p-3 text-center text-sm font-bold text-muted">
+              📡 Finding your GPS position…
+            </p>
+          )}
+
+          <div className="mt-4 grid grid-cols-2 gap-2">
+            <div className="rounded-2xl bg-surface p-3">
+              <StatBlock label="Distance" value={distanceKm.toFixed(2)} unit="km" />
+            </div>
+            <div className={`rounded-2xl p-3 ${autoPaused || manuallyPaused ? "bg-amber-50" : "bg-surface"}`}>
+              <StatBlock
+                label={autoPaused || manuallyPaused ? "Duration · paused" : "Duration"}
+                value={formatDuration(elapsedSeconds)}
+              />
+            </div>
+            <div className="rounded-2xl bg-surface p-3">
+              <StatBlock label="Speed" value={tracking ? currentSpeed.toFixed(1) : "--"} unit="km/h" />
+            </div>
+            <div className="rounded-2xl bg-surface p-3">
+              <StatBlock label="Avg Speed" value={liveAvgSpeed.toFixed(1)} unit="km/h" />
+            </div>
           </div>
 
           {geoError && (
@@ -465,21 +651,42 @@ export default function TrackRide() {
             </p>
           )}
 
-          <div className="mt-4">
+          <div data-tour="tracker-start" className="mt-4">
             {!tracking ? (
               <button onClick={startRide} className="btn-primary w-full py-3 text-lg">
                 ▶️ Start Ride
               </button>
             ) : (
-              <button
-                onClick={stopRide}
-                disabled={saving}
-                className="w-full rounded-2xl bg-red-500 px-5 py-3 font-display text-lg font-bold text-white shadow-softSm transition active:scale-[0.98] disabled:opacity-60"
-              >
-                {saving ? "Saving…" : "⏹ End Ride"}
-              </button>
+              <div className="grid grid-cols-2 gap-2">
+                {manuallyPaused ? (
+                  <button onClick={resumeRide} disabled={saving} className="btn-primary py-3 text-lg">
+                    ▶️ Resume
+                  </button>
+                ) : (
+                  <button
+                    onClick={pauseRide}
+                    disabled={saving}
+                    className="rounded-2xl bg-amber-400 px-5 py-3 font-display text-lg font-bold text-ink shadow-softSm transition active:scale-[0.98] disabled:opacity-60"
+                  >
+                    ⏸ Pause
+                  </button>
+                )}
+                <button
+                  onClick={stopRide}
+                  disabled={saving}
+                  className="rounded-2xl bg-red-500 px-5 py-3 font-display text-lg font-bold text-white shadow-softSm transition active:scale-[0.98] disabled:opacity-60"
+                >
+                  {saving ? "Saving…" : "⏹ End Ride"}
+                </button>
+              </div>
             )}
           </div>
+
+          {(tracking || points.length > 1) && (
+            <div data-tour="tracker-laps" className="mt-5">
+              <Splits path={points} live={tracking} />
+            </div>
+          )}
 
           <p className="mt-3 text-center text-xs text-muted">
             Keep this page open while riding. GPS keeps working with no signal — your ride and
@@ -499,7 +706,30 @@ export default function TrackRide() {
           </div>
         )}
 
-        <div>
+        {rider?.status === "approved" ? (
+          <div data-tour="tracker-squad">
+            <SquadLive riderId={riderId} destination={destination} sosSpots={sosSpots} />
+          </div>
+        ) : rider ? (
+          <div className="card p-5 text-center text-sm text-muted">
+            🛰️ Once you're approved, you'll see where your squad mates are right here.
+          </div>
+        ) : null}
+
+        <div data-tour="tracker-performance" className="card p-5">
+          <p className="mb-4 font-display text-base font-extrabold text-ink">📊 My performance</p>
+          <div className="grid grid-cols-2 gap-y-4 sm:grid-cols-4">
+            <StatBlock label="Total" value={totalKm.toFixed(1)} unit="km" />
+            <StatBlock label="Avg Speed" value={overallAvgKmh.toFixed(1)} unit="km/h" />
+            <StatBlock label="Rides" value={rides.length} />
+            <StatBlock label="Longest" value={longestKm.toFixed(1)} unit="km" />
+          </div>
+          <p className="mt-3 text-center text-xs text-muted">
+            Across all your saved rides. Open any ride below for its speed per km.
+          </p>
+        </div>
+
+        <div data-tour="tracker-history">
           <h2 className="mb-3 font-display text-lg font-extrabold text-ink">
             Ride History
             {(dateFrom || dateTo) && (
