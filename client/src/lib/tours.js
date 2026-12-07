@@ -94,6 +94,11 @@ export const TOURS = {
         body: "If you're in trouble, tap this and pick what's wrong: puncture, road closed, crash, medical, lost and more. An alarm sounds on every rider's and admin's screen with your problem and location. Your spot is marked 🆘 on everyone's map, so even riders who missed the alarm see it, and anyone who rides within 300 m of it gets a warning saying what happened there. Tap \"I'm safe now\" when you're OK.",
       },
       {
+        target: "tracker-nav",
+        title: "Navigation view 🧭",
+        body: "Starting a ride opens a full-screen navigation map that follows you. It warns about traffic signals, speed breakers and railway crossings ahead, shows hospitals, medical stores, police stations, hotels, water and fuel nearby (tap one for directions), and keeps the screen on. Tap ✕ Exit to come back here.",
+      },
+      {
         target: "tracker-destination",
         optional: true,
         title: "Destination 🏁",

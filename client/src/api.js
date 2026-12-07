@@ -284,6 +284,12 @@ export const api = {
     return handle(res);
   },
 
+  // Hospitals, police, hotels, road signs… around a point (OpenStreetMap).
+  async getPlaces(lat, lng) {
+    const res = await fetch(`${BASE}/places?lat=${lat.toFixed(4)}&lng=${lng.toFixed(4)}`);
+    return handle(res);
+  },
+
   async getDestination() {
     const res = await fetch(`${BASE}/destination`);
     return handle(res);

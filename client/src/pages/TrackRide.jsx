@@ -14,6 +14,7 @@ import { useDestination } from "../lib/useDestination.js";
 import { useSosSpots } from "../lib/useSosSpots.js";
 import { useMyPosition } from "../lib/useMyPosition.js";
 import SosNearby from "../components/SosNearby.jsx";
+import NavView from "../components/NavView.jsx";
 import {
   haversineKm,
   formatDuration,
@@ -81,6 +82,8 @@ export default function TrackRide() {
   const [rides, setRides] = useState([]);
 
   const [tracking, setTracking] = useState(false);
+  const [navOpen, setNavOpen] = useState(false);
+  const [sosOpenSignal, setSosOpenSignal] = useState(0);
   const [points, setPoints] = useState([]);
   const [distanceKm, setDistanceKm] = useState(0);
   const [now, setNow] = useState(Date.now());
@@ -406,8 +409,18 @@ export default function TrackRide() {
     startTimeRef.current = Date.now();
     setNow(Date.now());
     setTracking(true);
+    setNavOpen(true); // riding: switch to the navigation view
     persistRide([]);
     armWatch();
+  }
+
+  // SOS from the navigation view: back to the tracker with the problem list open.
+  function sosFromNav() {
+    setNavOpen(false);
+    setSosOpenSignal((n) => n + 1);
+    setTimeout(() => {
+      document.querySelector('[data-tour="tracker-sos"]')?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }, 50);
   }
 
   async function stopRide() {
@@ -520,6 +533,25 @@ export default function TrackRide() {
 
   return (
     <div>
+      {navOpen && (
+        <NavView
+          points={points}
+          position={myPosition}
+          tracking={tracking}
+          paused={manuallyPaused}
+          autoPaused={autoPaused}
+          speedKmh={currentSpeed}
+          distanceKm={distanceKm}
+          elapsedSeconds={elapsedSeconds}
+          avgKmh={liveAvgSpeed}
+          destination={destination}
+          sosSpots={sosSpots}
+          onPause={pauseRide}
+          onResume={resumeRide}
+          onSos={sosFromNav}
+          onClose={() => setNavOpen(false)}
+        />
+      )}
       <Hero
         eyebrow="PRACTICE TRACKER"
         title={rider ? `Ride on, ${rider.name.split(" ")[0]}! 🚴` : "Practice Tracker"}
@@ -586,6 +618,7 @@ export default function TrackRide() {
             error={sosError}
             onSend={sendSos}
             onSafe={imSafe}
+            openSignal={sosOpenSignal}
           />
         </div>
 
@@ -599,6 +632,13 @@ export default function TrackRide() {
 
         <div data-tour="tracker-map" className="card p-5">
           <RideMap points={points} live={tracking} height={240} destination={destination} sosSpots={sosSpots} />
+          <button
+            data-tour="tracker-nav"
+            onClick={() => setNavOpen(true)}
+            className="mt-3 w-full rounded-2xl bg-night px-4 py-3 font-display font-bold text-white shadow-softSm transition active:scale-[0.98]"
+          >
+            🧭 Navigation view{tracking ? "" : " · hospitals, police & more nearby"}
+          </button>
 
           {manuallyPaused && (
             <p className="mt-4 rounded-2xl bg-amber-100 p-3 text-center text-sm font-bold text-amber-700">
