@@ -8,7 +8,7 @@ import { asyncHandler } from "../lib/asyncHandler.js";
 import { requireAdmin, requireOwner } from "../middleware/auth.js";
 import { rateLimit } from "../middleware/rateLimit.js";
 import {
-  ROLES_TABLE_MISSING, adminRiderIds, birthDateKey, getAdminRole, isMissingTable, normalizeMobile,
+  ROLES_TABLE_MISSING, adminRiderIds, birthDateKey, getAdminRole, isMissingTable, normalizeMobile, writeRoles,
 } from "../lib/adminRoles.js";
 import { photosDir, photoUpload, validateRiderInput } from "../lib/riderShared.js";
 import { logAudit, adminActor, riderLabel } from "../lib/audit.js";
@@ -170,7 +170,7 @@ router.put("/riders/:id/admin", requireAdmin, requireOwner, asyncHandler(async (
   if (existing) return res.json({ ok: true, isAdmin: true, adminSince: existing.grantedAt });
 
   const row = { riderId: rider.id, grantedBy: req.admin.name, grantedAt: new Date().toISOString() };
-  const { error } = await supabase.from("admin_roles").insert(row);
+  const { error } = await writeRoles(() => supabase.from("admin_roles").insert(row));
   if (error) {
     if (isMissingTable(error)) return res.status(503).json({ error: ROLES_TABLE_MISSING });
     throw error;
@@ -181,7 +181,7 @@ router.put("/riders/:id/admin", requireAdmin, requireOwner, asyncHandler(async (
 }));
 
 async function revokeAdmin(req, rider, reason) {
-  const { data, error } = await supabase.from("admin_roles").delete().eq("riderId", rider.id).select();
+  const { data, error } = await writeRoles(() => supabase.from("admin_roles").delete().eq("riderId", rider.id).select());
   if (error) {
     if (isMissingTable(error)) return false;
     throw error;

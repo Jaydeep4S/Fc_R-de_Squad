@@ -3,9 +3,25 @@ import { run, supabase } from "../db.js";
 // Riders the main admin has marked as admins. A rider admin logs in with their
 // mobile number and the date of birth on their profile; there is no password.
 export const ROLES_TABLE_MISSING =
-  "The admin_roles table doesn't exist yet. Run server/supabase/schema.sql in the Supabase SQL Editor.";
+  "Supabase can't find the admin_roles table. If you've just created it, wait a minute and try again; " +
+  "otherwise run server/supabase/schema.sql in the Supabase SQL Editor.";
+
 export function isMissingTable(error) {
   return error?.code === "42P01" || error?.code === "PGRST205";
+}
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// Runs a write on admin_roles. Supabase can take a few seconds to notice a
+// table that was just created, so a "missing table" answer is retried twice
+// before giving up. Resolves to { data, error } like supabase-js.
+export async function writeRoles(buildQuery) {
+  let result = await buildQuery();
+  for (let attempt = 0; attempt < 2 && isMissingTable(result.error); attempt++) {
+    await sleep(2000);
+    result = await buildQuery();
+  }
+  return result;
 }
 
 // The admin role of one rider, or null. Before the table exists nobody has one.
