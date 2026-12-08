@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 // Most urgent first, so a rider in real trouble finds theirs at a glance.
 export const SOS_PROBLEMS = [
@@ -16,12 +16,8 @@ const NOTE_MAX = 120;
 
 // Raise an SOS: pick what's wrong, optionally add a note, send. Once sent,
 // shows what was sent and an "I'm safe now" button.
-export default function SosCard({ activeMessage, busy, error, onSend, onSafe, openSignal = 0 }) {
+export default function SosCard({ activeMessage, busy, error, onSend, onSafe }) {
   const [open, setOpen] = useState(false);
-  // Bumping openSignal (e.g. the SOS button on the navigation view) opens the problem list.
-  useEffect(() => {
-    if (openSignal > 0) setOpen(true);
-  }, [openSignal]);
   const [problem, setProblem] = useState(null);
   const [note, setNote] = useState("");
 
