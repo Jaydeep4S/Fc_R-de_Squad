@@ -86,7 +86,7 @@ export default function AdminLogin() {
 
         {mode === "rider" ? (
           <>
-            <p className="text-sm text-muted">For riders the main admin has made admins.</p>
+            <p className="text-sm text-muted">For riders who have been made admins.</p>
             <label className="block">
               <span className="mb-1 block text-sm font-bold text-ink">Mobile number</span>
               <input

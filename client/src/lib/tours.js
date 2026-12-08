@@ -240,7 +240,7 @@ export const TOURS = {
       {
         route: "/admin/dashboard",
         title: "Share admin duties 👑",
-        body: "The main admin can mark any approved rider as an admin: open their details and tap \"Make admin\". They log in here as \"Rider admin\" with their mobile number and date of birth, and get every admin page. Admins are marked 👑 (search \"admin\" to list them). Tap \"Change to rider\" to take it back. They're logged out at once.",
+        body: "Any admin can mark an approved rider as an admin: open their details and tap \"Make admin\". They log in here as \"Rider admin\" with their mobile number and date of birth, and get every admin page. Admins are marked 👑 (search \"admin\" to list them). Tap \"Change to rider\" to take it back. They're logged out at once.",
       },
       {
         route: "/admin/dashboard",

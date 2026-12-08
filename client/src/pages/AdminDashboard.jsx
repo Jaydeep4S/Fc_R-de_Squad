@@ -378,7 +378,7 @@ export default function AdminDashboard() {
                       ✅ Approve
                     </button>
                   )}
-                  {(!r.isAdmin || me?.role === "owner") && r.status !== "rejected" && (
+                  {r.status !== "rejected" && (
                     <button
                       onClick={() => review(r.id, "rejected")}
                       disabled={busyId === r.id}
@@ -387,7 +387,7 @@ export default function AdminDashboard() {
                       ❌ Reject
                     </button>
                   )}
-                  {(!r.isAdmin || me?.role === "owner") && r.status === "approved" && (
+                  {r.status === "approved" && (
                     <button
                       onClick={() => review(r.id, "removed")}
                       disabled={busyId === r.id}
@@ -396,15 +396,13 @@ export default function AdminDashboard() {
                       🗑 Remove from board
                     </button>
                   )}
-                  {(!r.isAdmin || me?.role === "owner") && (
-                    <button
-                      onClick={() => deleteRider(r)}
-                      disabled={busyId === r.id}
-                      className="pill bg-red-600 px-3 py-1.5 text-white disabled:opacity-60"
-                    >
-                      Delete permanently
-                    </button>
-                  )}
+                  <button
+                    onClick={() => deleteRider(r)}
+                    disabled={busyId === r.id}
+                    className="pill bg-red-600 px-3 py-1.5 text-white disabled:opacity-60"
+                  >
+                    Delete permanently
+                  </button>
                 </div>
               </div>
             ))}

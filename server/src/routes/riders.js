@@ -9,6 +9,7 @@ import { photosDir, photoUpload, riderWithMobile, validateRiderInput, MOBILE_RE 
 import { logAudit, riderActor, riderLabel } from "../lib/audit.js";
 import { liveSnapshot, publicLiveRow } from "../lib/liveSquad.js";
 import { performanceFor } from "../lib/performance.js";
+import { getAdminRole } from "../lib/adminRoles.js";
 
 const router = express.Router();
 
@@ -187,7 +188,8 @@ router.get("/:id/photo", asyncHandler(async (req, res) => {
 router.get("/:id/status", asyncHandler(async (req, res) => {
   const row = await getRow("riders", "id", req.params.id);
   if (!row) return res.status(404).json({ error: "Not found." });
-  res.json({ name: row.name, status: row.status, reviewNote: row.reviewNote, bibNumber: row.bibNumber });
+  const role = await getAdminRole(row.id);
+  res.json({ name: row.name, status: row.status, reviewNote: row.reviewNote, bibNumber: row.bibNumber, isAdmin: !!role });
 }));
 
 router.get("/:id/rides", asyncHandler(async (req, res) => {

@@ -5,7 +5,7 @@ import crypto from "node:crypto";
 import jwt from "jsonwebtoken";
 import { getRow, insertRow, nextBibNumber, readPages, readTable, run, supabase, updateRow } from "../db.js";
 import { asyncHandler } from "../lib/asyncHandler.js";
-import { requireAdmin, requireOwner } from "../middleware/auth.js";
+import { requireAdmin } from "../middleware/auth.js";
 import { rateLimit } from "../middleware/rateLimit.js";
 import {
   ROLES_TABLE_MISSING, adminRiderIds, birthDateKey, getAdminRole, isMissingTable, normalizeMobile, writeRoles,
@@ -85,14 +85,6 @@ router.get("/me", requireAdmin, (req, res) => {
   res.json({ role, name, riderId });
 });
 
-// Rider admins can't act on other admins; only the main admin can.
-async function guardAdminTarget(req, res, riderId) {
-  if (req.admin.role === "owner") return true;
-  if (!(await getAdminRole(riderId))) return true;
-  res.status(403).json({ error: "This rider is an admin. Only the main admin can change or delete them." });
-  return false;
-}
-
 router.get("/stats", requireAdmin, asyncHandler(async (_req, res) => {
   const [riders, rides] = await Promise.all([readTable("riders"), readTable("rides")]);
   const stats = { pending: 0, approved: 0, rejected: 0, removed: 0 };
@@ -168,7 +160,7 @@ router.get("/riders/:id", requireAdmin, asyncHandler(async (req, res) => {
 }));
 
 // Mark an approved rider as an admin.
-router.put("/riders/:id/admin", requireAdmin, requireOwner, asyncHandler(async (req, res) => {
+router.put("/riders/:id/admin", requireAdmin, asyncHandler(async (req, res) => {
   const rider = await getRow("riders", "id", req.params.id);
   if (!rider) return res.status(404).json({ error: "Not found." });
   if (rider.status !== "approved") {
@@ -201,7 +193,7 @@ async function revokeAdmin(req, rider, reason) {
 }
 
 // Change an admin back to an ordinary rider. Their admin session ends at once.
-router.delete("/riders/:id/admin", requireAdmin, requireOwner, asyncHandler(async (req, res) => {
+router.delete("/riders/:id/admin", requireAdmin, asyncHandler(async (req, res) => {
   const rider = await getRow("riders", "id", req.params.id);
   if (!rider) return res.status(404).json({ error: "Not found." });
   await revokeAdmin(req, rider, "");
@@ -211,7 +203,6 @@ router.delete("/riders/:id/admin", requireAdmin, requireOwner, asyncHandler(asyn
 router.delete("/riders/:id", requireAdmin, asyncHandler(async (req, res) => {
   const row = await getRow("riders", "id", req.params.id);
   if (!row) return res.status(404).json({ error: "Not found." });
-  if (!(await guardAdminTarget(req, res, row.id))) return;
 
   const { error } = await supabase.from("riders").delete().eq("id", row.id);
   if (error) throw error;
@@ -251,7 +242,6 @@ router.patch("/riders/:id", requireAdmin, asyncHandler(async (req, res) => {
 
   const rider = await getRow("riders", "id", req.params.id);
   if (!rider) return res.status(404).json({ error: "Not found." });
-  if (!(await guardAdminTarget(req, res, rider.id))) return;
   const previousStatus = rider.status;
   const updated = await updateRow("riders", rider.id, {
     status,

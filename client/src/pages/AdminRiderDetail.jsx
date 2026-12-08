@@ -112,8 +112,6 @@ export default function AdminRiderDetail() {
     }
   }
 
-  // Only the main admin can reject, remove or delete another admin.
-  const canManage = !rider?.isAdmin || me?.role === "owner";
   const filteredRides = rides.filter((r) => isWithinDateRange(r.startedAt, dateFrom, dateTo));
   const totalKm = filteredRides.reduce((sum, r) => sum + r.distanceKm, 0);
   const totalSeconds = filteredRides.reduce((sum, r) => sum + r.durationSeconds, 0);
@@ -211,7 +209,7 @@ export default function AdminRiderDetail() {
               ✅ Approve
             </button>
           )}
-          {canManage && rider.status !== "rejected" && (
+          {rider.status !== "rejected" && (
             <button
               onClick={() => review("rejected")}
               disabled={busy}
@@ -220,7 +218,7 @@ export default function AdminRiderDetail() {
               ❌ Reject
             </button>
           )}
-          {canManage && rider.status === "approved" && (
+          {rider.status === "approved" && (
             <button
               onClick={() => review("removed")}
               disabled={busy}
@@ -229,15 +227,13 @@ export default function AdminRiderDetail() {
               🗑 Remove from board
             </button>
           )}
-          {canManage && (
-            <button
-              onClick={deleteRider}
-              disabled={busy}
-              className="pill bg-red-600 px-3 py-1.5 text-white disabled:opacity-60"
-            >
-              Delete permanently
-            </button>
-          )}
+          <button
+            onClick={deleteRider}
+            disabled={busy}
+            className="pill bg-red-600 px-3 py-1.5 text-white disabled:opacity-60"
+          >
+            Delete permanently
+          </button>
         </div>
       </div>
 

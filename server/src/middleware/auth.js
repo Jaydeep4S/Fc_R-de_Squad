@@ -46,9 +46,3 @@ export async function requireAdmin(req, res, next) {
     next(error);
   }
 }
-
-// Only the main admin may hand out or take back admin roles.
-export function requireOwner(req, res, next) {
-  if (req.admin?.role === "owner") return next();
-  return res.status(403).json({ error: "Only the main admin can change admin roles." });
-}

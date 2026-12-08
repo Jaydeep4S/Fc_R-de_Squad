@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 import { api, getAdminToken } from "../api.js";
 import Hero from "../components/Hero.jsx";
 import RideMap from "../components/RideMap.jsx";
@@ -575,6 +575,21 @@ export default function TrackRide() {
       />
 
       <div className="mx-auto max-w-xl px-4 py-6 space-y-5">
+        {rider?.isAdmin && (
+          <div className="card flex items-center gap-3 border-2 border-amber-200 bg-amber-50 p-4">
+            <span className="text-2xl">👑</span>
+            <div className="min-w-0 flex-1">
+              <p className="font-display font-extrabold text-ink">You're an admin</p>
+              <p className="text-xs text-muted">
+                {getAdminToken() ? "Manage riders, SOS, messages and more." : "Log in as \"Rider admin\" with your mobile number and date of birth."}
+              </p>
+            </div>
+            <Link to={getAdminToken() ? "/admin/dashboard" : "/admin"} className="pill flex-shrink-0 bg-primary px-3 py-2 text-white">
+              🛠️ Admin
+            </Link>
+          </div>
+        )}
+
         {hasPending && (
           <div className="card flex items-center gap-3 border-2 border-amber-300 bg-amber-50 p-4">
             <span className="text-2xl">📡</span>

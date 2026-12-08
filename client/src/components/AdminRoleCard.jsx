@@ -1,17 +1,21 @@
 import { useState } from "react";
 import { api } from "../api.js";
 
-// Admin or rider, for one rider. The main admin can switch it; other admins
-// only see it. A rider admin logs in with their mobile number and date of birth.
+// Admin or rider, for one rider. Any admin can switch it. A rider admin logs
+// in with their mobile number and date of birth.
 export default function AdminRoleCard({ rider, me, onChange }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
-  const isOwner = me?.role === "owner";
+  const canChange = !!me; // every logged-in admin, main or rider admin
   const first = rider.name.split(" ")[0];
 
   async function setAdmin(makeAdmin) {
-    if (!makeAdmin && !window.confirm(`Change ${rider.name} back to a rider? They'll be logged out of the admin pages straight away.`)) {
+    const self = me?.riderId === rider.id;
+    const question = self
+      ? "Change yourself back to a rider? You'll lose admin access and be logged out straight away."
+      : `Change ${rider.name} back to a rider? They'll be logged out of the admin pages straight away.`;
+    if (!makeAdmin && !window.confirm(question)) {
       return;
     }
     setBusy(true);
@@ -43,7 +47,7 @@ export default function AdminRoleCard({ rider, me, onChange }) {
 
       {error && <p className="mt-3 rounded-2xl bg-red-100 p-2 text-sm font-bold text-red-600">{error}</p>}
 
-      {isOwner ? (
+      {canChange ? (
         <div className="mt-3 flex flex-wrap gap-2">
           {rider.isAdmin ? (
             <button onClick={() => setAdmin(false)} disabled={busy} className="pill bg-amber-100 px-3 py-1.5 text-amber-700 disabled:opacity-60">
@@ -57,9 +61,7 @@ export default function AdminRoleCard({ rider, me, onChange }) {
             )
           )}
         </div>
-      ) : (
-        me && <p className="mt-2 text-xs text-muted">Only the main admin can change roles.</p>
-      )}
+      ) : null}
     </div>
   );
 }
