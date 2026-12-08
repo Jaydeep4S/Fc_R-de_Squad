@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { TOURS, autoTourForPath } from "../lib/tours.js";
+import { TOURS } from "../lib/tours.js";
 import { getCachedSettings } from "../lib/useSettings.js";
 
 // Fills {lap} and {flag} in tour text with the admin's current ride rules.
@@ -9,10 +9,8 @@ function fillRules(text) {
   return text.replaceAll("{lap}", String(lapKm)).replaceAll("{flag}", String(flagSpeedKmh));
 }
 
-const DONE_PREFIX = "fc_tour_done_";
 const FIND_TIMEOUT_MS = 2500; // how long to wait for a step's element to render
 const OPTIONAL_TIMEOUT_MS = 1200; // shorter wait before skipping an optional step
-const AUTO_START_DELAY_MS = 800;
 const PAD = 8; // spotlight padding around the target
 const EDGE = 12; // minimum gap between the card and the screen edge
 
@@ -20,22 +18,6 @@ const TourContext = createContext({ startTour: () => {} });
 
 export function useTour() {
   return useContext(TourContext);
-}
-
-function isDone(name) {
-  try {
-    return localStorage.getItem(DONE_PREFIX + name) === "1";
-  } catch {
-    return true; // no storage, so don't pester on every visit
-  }
-}
-
-function markDone(name) {
-  try {
-    localStorage.setItem(DONE_PREFIX + name, "1");
-  } catch {
-    // storage unavailable — the tour may show again next visit
-  }
 }
 
 // The admin dashboard renders separate mobile and desktop copies of some
@@ -71,7 +53,6 @@ export function TourProvider({ children }) {
   const end = useCallback(() => {
     const cur = activeRef.current;
     if (!cur) return;
-    markDone(cur.name);
     setActive(null);
     setTarget(null);
     setReady(false);
@@ -163,16 +144,7 @@ export function TourProvider({ children }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [active, end, go]);
 
-  // First visit to a page with a tour: show it once, automatically.
-  useEffect(() => {
-    if (activeRef.current) return;
-    const name = autoTourForPath(pathname);
-    if (!name || isDone(name)) return;
-    const timer = setTimeout(() => {
-      if (!activeRef.current && autoTourForPath(pathnameRef.current) === name) startTour(name);
-    }, AUTO_START_DELAY_MS);
-    return () => clearTimeout(timer);
-  }, [pathname, startTour]);
+  // The tour never starts by itself; riders open it with the ? button.
 
   const steps = active ? TOURS[active.name].steps : [];
 

@@ -5,7 +5,7 @@ import crypto from "node:crypto";
 import { getRow, insertRow, readPages, run, supabase } from "../db.js";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { rateLimit } from "../middleware/rateLimit.js";
-import { photosDir, photoUpload, validateRiderInput, MOBILE_RE } from "../lib/riderShared.js";
+import { photosDir, photoUpload, riderWithMobile, validateRiderInput, MOBILE_RE } from "../lib/riderShared.js";
 import { logAudit, riderActor, riderLabel } from "../lib/audit.js";
 import { liveSnapshot, publicLiveRow } from "../lib/liveSquad.js";
 import { performanceFor } from "../lib/performance.js";
@@ -23,6 +23,14 @@ router.post("/", photoUpload.single("profilePhoto"), asyncHandler(async (req, re
   if (errors.length) {
     cleanup();
     return res.status(400).json({ error: errors.join(" ") });
+  }
+
+  if (await riderWithMobile(req.body.mobileNumber)) {
+    cleanup();
+    return res.status(409).json({
+      error: "This mobile number is already registered. Log in with it on the My Rides page instead.",
+      code: "mobile_taken",
+    });
   }
 
   const id = crypto.randomUUID();

@@ -262,10 +262,3 @@ export function tourForPath(pathname) {
   return "rider";
 }
 
-// The tour to show automatically on someone's first visit to this page, if any.
-export function autoTourForPath(pathname) {
-  if (isTrackerPage(pathname)) return "tracker";
-  if (pathname === "/admin/dashboard" && getAdminToken()) return "admin";
-  if (["/", "/board", "/rides"].includes(pathname)) return "rider";
-  return null;
-}

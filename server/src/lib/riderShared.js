@@ -3,6 +3,7 @@ import fs from "node:fs";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 import multer from "multer";
+import { run, supabase } from "../db.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const uploadsDir = process.env.UPLOADS_DIR
@@ -79,3 +80,13 @@ export function validateRiderInput(body) {
 }
 
 export { MOBILE_RE };
+
+// The rider already registered with this mobile number, or null. One mobile
+// number = one registration.
+export async function riderWithMobile(mobileNumber) {
+  const rows = await run(
+    supabase.from("riders").select("id, name, bibNumber, status").eq("mobileNumber", mobileNumber)
+      .order("createdAt", { ascending: true }).limit(1)
+  );
+  return rows[0] || null;
+}

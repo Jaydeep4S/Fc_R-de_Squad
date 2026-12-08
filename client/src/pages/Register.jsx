@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, Navigate, useSearchParams } from "react-router-dom";
 import confetti from "canvas-confetti";
-import { api } from "../api.js";
+import { api, getAdminToken } from "../api.js";
+import { getMyRiderId, setMyRiderId } from "../lib/myRider.js";
 import Hero from "../components/Hero.jsx";
 
 const BLOOD_GROUPS = ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"];
@@ -28,6 +29,10 @@ function Field({ label, children }) {
 }
 
 export default function Register() {
+  const [searchParams] = useSearchParams();
+  // A phone that's already registered goes to the login page instead
+  // (?new=1 lets someone register a different rider on the same phone).
+  const [alreadyRegistered] = useState(() => !!getMyRiderId() && !getAdminToken() && searchParams.get("new") !== "1");
   const [form, setForm] = useState(initialForm);
   const [photoFile, setPhotoFile] = useState(null);
   const [photoPreview, setPhotoPreview] = useState(null);
@@ -65,6 +70,7 @@ export default function Register() {
     setSubmitting(true);
     try {
       const res = await api.registerRider(fd);
+      setMyRiderId(res.id); // this phone now belongs to this rider
       setResult(res);
       confetti({ particleCount: 140, spread: 90, origin: { y: 0.6 } });
       setForm(initialForm);
@@ -75,6 +81,8 @@ export default function Register() {
       setSubmitting(false);
     }
   }
+
+  if (alreadyRegistered) return <Navigate to="/rides" replace />;
 
   if (result) {
     return (
@@ -252,7 +260,17 @@ export default function Register() {
         </Field>
 
         {error && (
-          <p className="rounded-2xl bg-red-100 p-3 text-sm font-bold text-red-600">{error}</p>
+          <div className="rounded-2xl bg-red-100 p-3 text-sm font-bold text-red-600">
+            <p>{error}</p>
+            {error.includes("already registered") && (
+              <Link
+                to={`/rides?mobile=${encodeURIComponent(form.mobileNumber)}`}
+                className="mt-2 inline-block rounded-xl bg-white px-3 py-1.5 text-primary"
+              >
+                🔑 Log in with this number →
+              </Link>
+            )}
+          </div>
         )}
 
         <button data-tour="register-submit" type="submit" disabled={submitting} className="btn-primary w-full py-3 text-lg">

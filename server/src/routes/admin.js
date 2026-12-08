@@ -10,7 +10,7 @@ import { rateLimit } from "../middleware/rateLimit.js";
 import {
   ROLES_TABLE_MISSING, adminRiderIds, birthDateKey, getAdminRole, isMissingTable, normalizeMobile, writeRoles,
 } from "../lib/adminRoles.js";
-import { photosDir, photoUpload, validateRiderInput } from "../lib/riderShared.js";
+import { photosDir, photoUpload, riderWithMobile, validateRiderInput } from "../lib/riderShared.js";
 import { logAudit, adminActor, riderLabel } from "../lib/audit.js";
 import { liveSnapshot, publicLiveRow } from "../lib/liveSquad.js";
 
@@ -122,6 +122,15 @@ router.post("/riders", requireAdmin, photoUpload.single("profilePhoto"), asyncHa
   if (errors.length) {
     if (photoFile) fs.unlink(photoFile.path, () => {});
     return res.status(400).json({ error: errors.join(" ") });
+  }
+  const existing = await riderWithMobile(req.body.mobileNumber);
+  if (existing) {
+    if (photoFile) fs.unlink(photoFile.path, () => {});
+    return res.status(409).json({
+      error: `${existing.name}${existing.bibNumber ? ` #${existing.bibNumber}` : ""} is already registered with this mobile number.`,
+      code: "mobile_taken",
+      riderId: existing.id,
+    });
   }
 
   const b = req.body;

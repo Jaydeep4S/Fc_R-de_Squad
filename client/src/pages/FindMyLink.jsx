@@ -1,10 +1,20 @@
-import { useState } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api.js";
+import { getMyRiderId } from "../lib/myRider.js";
 import Hero from "../components/Hero.jsx";
 
 export default function FindMyLink() {
-  const [mobileNumber, setMobileNumber] = useState("");
+  const [searchParams] = useSearchParams();
+  const [mobileNumber, setMobileNumber] = useState(() => (searchParams.get("mobile") || "").replace(/\D/g, "").slice(0, 10));
+  // The rider already using this phone, if any: offer a one-tap way back in.
+  const [myId] = useState(getMyRiderId);
+  const [myName, setMyName] = useState(null);
+
+  useEffect(() => {
+    if (!myId) return;
+    api.getStatus(myId).then((s) => setMyName(s.name)).catch(() => {});
+  }, [myId]);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [found, setFound] = useState(null);
@@ -33,6 +43,19 @@ export default function FindMyLink() {
       />
 
       <div className="mx-auto max-w-sm px-4 py-6">
+        {myId && (
+          <div className="card mb-4 p-5 text-center">
+            <p className="text-sm text-muted">This phone is already registered</p>
+            <p className="mt-1 font-display text-lg font-extrabold text-ink">
+              {myName ? `as ${myName}` : "to a rider"}
+            </p>
+            <Link to={`/rides/${myId}`} className="btn-primary mt-3 block">
+              🚴 Open my tracker →
+            </Link>
+            <p className="mt-3 text-xs text-muted">Not you? Log in with your own mobile number below.</p>
+          </div>
+        )}
+
         <form data-tour="findlink-form" onSubmit={handleSubmit} className="card space-y-4 p-5">
           <label className="block">
             <span className="mb-1.5 block font-display text-sm font-bold text-ink">
@@ -72,6 +95,12 @@ export default function FindMyLink() {
         <p className="mt-4 text-center text-xs text-muted">
           Registered but no rides showing? Make sure you're entering the same number you signed
           up with.
+        </p>
+        <p className="mt-2 text-center text-xs text-muted">
+          New rider?{" "}
+          <Link to="/?new=1" className="font-bold text-primary">
+            Register here
+          </Link>
         </p>
       </div>
     </div>

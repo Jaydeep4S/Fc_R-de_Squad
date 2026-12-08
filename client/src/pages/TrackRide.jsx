@@ -101,6 +101,9 @@ export default function TrackRide() {
   const sosSpots = useSosSpots();
   const [sosBusy, setSosBusy] = useState(false);
   const [sosError, setSosError] = useState("");
+  // With no internet the alert can't reach the server: keep what was meant to
+  // be sent so the rider can text it instead (SMS works without data).
+  const [sosOffline, setSosOffline] = useState(null); // { message, spot }
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [messages, setMessages] = useState([]);
@@ -501,9 +504,11 @@ export default function TrackRide() {
   async function sendSos(message) {
     setSosBusy(true);
     setSosError("");
+    setSosOffline(null);
+    let spot = null;
     try {
       const last = pointsRef.current[pointsRef.current.length - 1];
-      const spot = last || (await currentFix());
+      spot = last || (await currentFix());
       const { id } = await api.createAlert(riderId, spot?.[0] ?? null, spot?.[1] ?? null, message);
       localStorage.setItem(`fc_my_alert_${riderId}`, id);
       localStorage.setItem(`fc_my_alert_msg_${riderId}`, message);
@@ -511,7 +516,12 @@ export default function TrackRide() {
       setMyAlertMessage(message);
       return true;
     } catch (err) {
-      setSosError(err instanceof TypeError ? "No signal — couldn't send the alert. Try again, or call someone directly." : err.message);
+      if (err instanceof TypeError) {
+        setSosError("No internet, so the alert couldn't reach the squad. Send it by text message or call for help below.");
+        setSosOffline({ message, spot });
+      } else {
+        setSosError(err.message);
+      }
       return false;
     } finally {
       setSosBusy(false);
@@ -624,6 +634,34 @@ export default function TrackRide() {
             onSend={sendSos}
             onSafe={imSafe}
           />
+          {sosOffline && (
+            <div className="mt-3 rounded-3xl border-2 border-red-200 bg-red-50 p-4">
+              <p className="font-display font-extrabold text-red-700">📵 No internet? Text or call instead</p>
+              <p className="mt-1 text-sm text-red-800">
+                Text messages and calls work without mobile data. Your message and location are filled in;
+                just pick who to send it to.
+              </p>
+              <div className="mt-3 grid grid-cols-2 gap-2">
+                <a
+                  href={`sms:?&body=${encodeURIComponent(
+                    `SOS from ${rider?.name || "a rider"}${rider?.bibNumber ? ` #${rider.bibNumber}` : ""} (FC Ride Squad): ${sosOffline.message}.` +
+                      (sosOffline.spot
+                        ? ` My location: https://maps.google.com/?q=${sosOffline.spot[0].toFixed(6)},${sosOffline.spot[1].toFixed(6)}`
+                        : "")
+                  )}`}
+                  className="rounded-2xl bg-red-600 px-3 py-3 text-center font-display font-bold text-white"
+                >
+                  📩 Send SOS by text
+                </a>
+                <a href="tel:108" className="rounded-2xl bg-white px-3 py-3 text-center font-display font-bold text-red-700 shadow-card">
+                  📞 Call 108
+                </a>
+              </div>
+              <button onClick={() => setSosOffline(null)} className="mt-2 w-full text-center text-xs font-bold text-red-700">
+                Dismiss
+              </button>
+            </div>
+          )}
         </div>
 
         <SosNearby spots={sosSpots} position={myPosition} riderId={riderId} />
