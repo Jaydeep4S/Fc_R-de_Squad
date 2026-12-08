@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { api, getAdminToken } from "../api.js";
+import { Link } from "react-router-dom";
+import { api, getAdminToken, isSessionError, setAdminToken } from "../api.js";
 import { unlockAudio, isAudioRunning, startSiren, stopSiren } from "../lib/siren.js";
 import { formatRelativeTime } from "../lib/rideMath.js";
 
@@ -26,7 +27,30 @@ export default function AlertCenter() {
   const [alerts, setAlerts] = useState([]);
   const [silenced, setSilenced] = useState(loadSilenced);
   const [audioReady, setAudioReady] = useState(isAudioRunning());
-  const isAdmin = !!getAdminToken();
+  const [resolveError, setResolveError] = useState({}); // alertId -> message
+  const [busyId, setBusyId] = useState(null);
+  // Whether this phone's saved admin login still works: { token, ok }.
+  // An expired login shows "Log in to resolve" instead of a button that can't work.
+  const [adminCheck, setAdminCheck] = useState({ token: null, ok: false });
+  const token = getAdminToken();
+  const isAdmin = !!token && adminCheck.token === token && adminCheck.ok;
+  const adminExpired = !!token && adminCheck.token === token && !adminCheck.ok;
+
+  useEffect(() => {
+    if (!token || alerts.length === 0 || adminCheck.token === token) return;
+    let alive = true;
+    api
+      .adminMe()
+      .then(() => alive && setAdminCheck({ token, ok: true }))
+      .catch((err) => {
+        if (!alive) return;
+        // Offline: assume the login is fine; the server decides when it's tapped.
+        setAdminCheck({ token, ok: !isSessionError(err) });
+      });
+    return () => {
+      alive = false;
+    };
+  }, [token, alerts.length, adminCheck.token]);
 
   useEffect(() => {
     let alive = true;
@@ -77,11 +101,24 @@ export default function AlertCenter() {
   }
 
   async function resolve(alert) {
+    setBusyId(alert.id);
+    setResolveError((cur) => ({ ...cur, [alert.id]: null }));
     try {
       await api.resolveAlert(alert.id, null);
       setAlerts((cur) => cur.filter((a) => a.id !== alert.id));
-    } catch {
-      // will show up again on the next poll if it failed
+    } catch (err) {
+      if (isSessionError(err)) {
+        setAdminToken(null);
+        setAdminCheck({ token: null, ok: false });
+        setResolveError((cur) => ({ ...cur, [alert.id]: "Your admin login has expired. Log in again to mark this resolved." }));
+      } else {
+        setResolveError((cur) => ({
+          ...cur,
+          [alert.id]: err instanceof TypeError ? "No connection. Try again when you have signal." : err.message,
+        }));
+      }
+    } finally {
+      setBusyId(null);
     }
   }
 
@@ -89,15 +126,6 @@ export default function AlertCenter() {
 
   return (
     <div className="fixed inset-x-0 top-0 z-50 space-y-2 p-3">
-      {!audioReady && (
-        <button
-          onClick={() => unlockAudio((ok) => setAudioReady(ok))}
-          className="w-full rounded-2xl bg-amber-400 px-4 py-2 text-sm font-bold text-black shadow-softSm"
-        >
-          🔊 Tap here to enable the alarm sound
-        </button>
-      )}
-
       {alerts.map((a) => {
         const muted = silenced.has(a.id);
         return (
@@ -141,12 +169,21 @@ export default function AlertCenter() {
               {isAdmin && (
                 <button
                   onClick={() => resolve(a)}
-                  className="rounded-xl bg-emerald-600 px-3 py-1.5 text-sm font-bold text-white"
+                  disabled={busyId === a.id}
+                  className="rounded-xl bg-emerald-600 px-3 py-1.5 text-sm font-bold text-white disabled:opacity-60"
                 >
-                  ✅ Mark resolved
+                  {busyId === a.id ? "Resolving…" : "✅ Mark resolved"}
                 </button>
               )}
+              {(adminExpired || resolveError[a.id]?.includes("expired")) && (
+                <Link to="/admin" className="rounded-xl bg-white px-3 py-1.5 text-sm font-bold text-emerald-700">
+                  🔐 Log in to resolve
+                </Link>
+              )}
             </div>
+            {resolveError[a.id] && (
+              <p className={`mt-2 text-sm font-bold ${muted ? "text-red-700" : "text-white"}`}>{resolveError[a.id]}</p>
+            )}
           </div>
         );
       })}
@@ -157,6 +194,17 @@ export default function AlertCenter() {
             🔇 Silence all
           </button>
         </div>
+      )}
+
+      {/* Below the alerts on purpose: the first tap anywhere enables sound and
+          removes this bar, and it must not shift the alert buttons mid-tap. */}
+      {!audioReady && (
+        <button
+          onClick={() => unlockAudio((ok) => setAudioReady(ok))}
+          className="mx-auto block w-full max-w-xl rounded-2xl bg-amber-400 px-4 py-2 text-sm font-bold text-black shadow-softSm"
+        >
+          🔊 Tap here to enable the alarm sound
+        </button>
       )}
     </div>
   );

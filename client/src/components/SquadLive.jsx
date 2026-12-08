@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api.js";
 import Avatar from "./Avatar.jsx";
-import LiveMap from "./LiveMap.jsx";
+import LiveMap, { RiderLegend } from "./LiveMap.jsx";
 import { formatDuration, formatRelativeTime } from "../lib/rideMath.js";
 
 const POLL_MS = 20000;
@@ -12,7 +12,7 @@ function directionsUrl(r) {
 }
 
 function RiderRow({ r, rank, isMe, selected, onSelect, onCall, calling }) {
-  const live = r.recordedAt && Date.now() - new Date(r.recordedAt).getTime() < FIVE_MIN;
+  const live = r.recordedAt && !r.fromLastRide && Date.now() - new Date(r.recordedAt).getTime() < FIVE_MIN;
   return (
     <div
       className={`flex items-center gap-2 rounded-2xl p-2.5 transition ${
@@ -39,18 +39,25 @@ function RiderRow({ r, rank, isMe, selected, onSelect, onCall, calling }) {
             )}
           </span>
           <span className="flex items-center gap-1.5 whitespace-nowrap text-xs text-muted">
-            <span className={`h-2 w-2 flex-shrink-0 rounded-full ${live ? "bg-emerald-500" : "bg-amber-500"}`} />
+            <span
+              className={`h-2 w-2 flex-shrink-0 rounded-full ${
+                live ? "bg-emerald-500" : r.onRoad ? "bg-amber-500" : "bg-slate-400"
+              }`}
+            />
             <span className="truncate">
               {r.bibNumber ? `#${r.bibNumber} · ` : ""}
               {r.onRoad
                 ? `${formatDuration(r.rideSeconds)} · ${r.rideAvgKmh.toFixed(1)} km/h`
-                : `seen ${formatRelativeTime(r.recordedAt)}`}
+                : r.recordedAt
+                  ? `${r.fromLastRide ? "last ride ended" : "seen"} ${formatRelativeTime(r.recordedAt)}`
+                  : "no location yet"}
             </span>
           </span>
         </span>
       </button>
       {!isMe && (
         <div className="flex flex-shrink-0 gap-1">
+          {r.lat != null && (
           <a
             href={directionsUrl(r)}
             target="_blank"
@@ -61,6 +68,7 @@ function RiderRow({ r, rank, isMe, selected, onSelect, onCall, calling }) {
           >
             🧭
           </a>
+          )}
           <button
             onClick={() => onCall(r)}
             disabled={calling}
@@ -124,25 +132,30 @@ export default function SquadLive({ riderId, destination = null, sosSpots = [] }
   }
 
   const onRoad = rows.filter((r) => r.onRoad);
-  const others = rows.filter((r) => !r.onRoad && r.recordedAt);
+  const others = rows.filter((r) => !r.onRoad); // last known spot, or no location yet
   const located = rows.filter((r) => r.lat != null);
 
   return (
     <div className="card p-5">
       <div className="mb-3 flex items-baseline justify-between gap-2">
         <p className="font-display text-base font-extrabold text-ink">🛰️ Squad live</p>
-        <p className="text-xs text-muted">{onRoad.length} on the road · updates every 20s</p>
+        <p className="text-xs text-muted">
+          {onRoad.length} riding · {others.length} not riding · updates every 20s
+        </p>
       </div>
 
       {located.length > 0 || destination || sosSpots.length > 0 ? (
-        <LiveMap
-          riders={located}
-          selectedId={selectedId}
-          onSelectRider={select}
-          destination={destination}
-          sosSpots={sosSpots}
-          height={260}
-        />
+        <>
+          <LiveMap
+            riders={located}
+            selectedId={selectedId}
+            onSelectRider={select}
+            destination={destination}
+            sosSpots={sosSpots}
+            height={260}
+          />
+          <RiderLegend />
+        </>
       ) : (
         <p className="rounded-2xl bg-surface p-4 text-center text-sm text-muted">
           Nobody's sharing a location yet. Riders appear here once they start a ride.

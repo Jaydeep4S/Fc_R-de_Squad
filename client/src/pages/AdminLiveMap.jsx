@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api, getAdminToken, setAdminToken } from "../api.js";
 import Avatar from "../components/Avatar.jsx";
-import LiveMap from "../components/LiveMap.jsx";
+import LiveMap, { RiderLegend } from "../components/LiveMap.jsx";
 import { formatRelativeTime } from "../lib/rideMath.js";
 import { useDestination } from "../lib/useDestination.js";
 import { useSosSpots } from "../lib/useSosSpots.js";
@@ -11,12 +11,13 @@ const POLL_MS = 15000;
 const FIVE_MIN = 5 * 60 * 1000;
 const THIRTY_MIN = 30 * 60 * 1000;
 
-function statusInfo(recordedAt) {
-  if (!recordedAt) return { label: "Not tracking", dot: "bg-slate-300" };
-  const age = Date.now() - new Date(recordedAt).getTime();
-  if (age < FIVE_MIN) return { label: "Live", dot: "bg-emerald-500" };
-  if (age < THIRTY_MIN) return { label: "Stale", dot: "bg-amber-500" };
-  return { label: "Out of range?", dot: "bg-red-500" };
+function statusInfo(r) {
+  if (!r.recordedAt) return { label: "No location yet", dot: "bg-slate-200" };
+  const age = Date.now() - new Date(r.recordedAt).getTime();
+  if (r.fromLastRide) return { label: "Not riding · last ride ended", dot: "bg-slate-400" };
+  if (age < FIVE_MIN) return { label: "Riding now", dot: "bg-emerald-500" };
+  if (age < THIRTY_MIN) return { label: "Riding · no GPS 5+ min", dot: "bg-amber-500" };
+  return { label: "Not riding · last seen", dot: "bg-slate-400" };
 }
 
 export default function AdminLiveMap() {
@@ -107,11 +108,14 @@ export default function AdminLiveMap() {
               sosSpots={sosSpots}
               height={460}
             />
+            <div className="px-4 pb-3">
+              <RiderLegend />
+            </div>
           </div>
 
           <div className="space-y-2 lg:w-80 lg:flex-shrink-0">
             {riders.map((r) => {
-              const status = statusInfo(r.recordedAt);
+              const status = statusInfo(r);
               return (
                 <button
                   key={r.riderId}

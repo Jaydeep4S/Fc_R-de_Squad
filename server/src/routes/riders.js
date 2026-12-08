@@ -195,4 +195,53 @@ router.get("/:id/rides", asyncHandler(async (req, res) => {
   })));
 }));
 
+// What a rider does in their tracker, for the admins' activity log.
+const ACTIVITIES = {
+  tracker_opened: "Opened their tracker",
+  ride_started: "Started a ride",
+  ride_paused: "Paused their ride",
+  ride_resumed: "Resumed their ride",
+};
+const OPEN_THROTTLE_MS = 15 * 60 * 1000; // reloads within 15 min count as one visit
+const activityLimiter = rateLimit({ windowMs: 10 * 60 * 1000, max: 60 });
+const lastOpened = new Map(); // riderId -> ms
+
+// "Android · Chrome" from the browser's User-Agent.
+function deviceSummary(ua = "") {
+  const os = /Android/i.test(ua) ? "Android"
+    : /iPhone|iPad|iPod/i.test(ua) ? "iPhone"
+      : /Windows/i.test(ua) ? "Windows"
+        : /Mac OS/i.test(ua) ? "Mac"
+          : /Linux/i.test(ua) ? "Linux" : "Unknown device";
+  const browser = /SamsungBrowser/i.test(ua) ? "Samsung Internet"
+    : /Edg\//i.test(ua) ? "Edge"
+      : /OPR\/|Opera/i.test(ua) ? "Opera"
+        : /Firefox|FxiOS/i.test(ua) ? "Firefox"
+          : /Chrome|CriOS/i.test(ua) ? "Chrome"
+            : /Safari/i.test(ua) ? "Safari" : "browser";
+  return `${os} · ${browser}`;
+}
+
+router.post("/:id/activity", activityLimiter, asyncHandler(async (req, res) => {
+  const action = req.body?.action;
+  if (!ACTIVITIES[action]) return res.status(400).json({ error: "Unknown activity." });
+  const rider = await getRow("riders", "id", req.params.id);
+  if (!rider) return res.status(404).json({ error: "Rider not found." });
+
+  if (action === "tracker_opened") {
+    const last = lastOpened.get(rider.id) || 0;
+    if (Date.now() - last < OPEN_THROTTLE_MS) return res.json({ ok: true, skipped: true });
+    lastOpened.set(rider.id, Date.now());
+  }
+
+  const via = req.body?.via === "app" ? " · installed app" : "";
+  void logAudit({
+    riderId: rider.id,
+    ...riderActor(rider),
+    action,
+    details: `${ACTIVITIES[action]} on ${deviceSummary(req.get("user-agent"))}${via}`,
+  });
+  res.json({ ok: true });
+}));
+
 export default router;

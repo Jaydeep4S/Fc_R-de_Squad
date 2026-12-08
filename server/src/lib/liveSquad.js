@@ -67,22 +67,63 @@ async function buildSnapshot() {
         onRoad: !!ride && now - time(ride) <= ON_ROAD_MS,
       };
     })
-    .sort((a, b) => {
-      // Riders out on the road first, furthest ride first; then everyone else
-      // by when they were last seen; riders who never tracked go last.
-      if (a.onRoad !== b.onRoad) return a.onRoad ? -1 : 1;
-      if (a.onRoad) return b.rideKm - a.rideKm;
-      if (!a.recordedAt !== !b.recordedAt) return a.recordedAt ? -1 : 1;
-      if (a.recordedAt) return new Date(b.recordedAt) - new Date(a.recordedAt);
-      return (a.rider.bibNumber ?? 0) - (b.rider.bibNumber ?? 0);
+    .sort(compareRows);
+}
+
+// Riders out on the road first, furthest ride first; then everyone else by
+// when they were last seen; riders with no location at all go last.
+function compareRows(a, b) {
+  if (a.onRoad !== b.onRoad) return a.onRoad ? -1 : 1;
+  if (a.onRoad) return b.rideKm - a.rideKm;
+  if (!a.recordedAt !== !b.recordedAt) return a.recordedAt ? -1 : 1;
+  if (a.recordedAt) return new Date(b.recordedAt) - new Date(a.recordedAt);
+  return (a.rider.bibNumber ?? 0) - (b.rider.bibNumber ?? 0);
+}
+
+// Riders without location pings in the last 48 hours still have a last known
+// spot: where their latest saved ride ended. Looked up per rider and kept for
+// a few minutes, since it only changes when they save a new ride.
+const LAST_RIDE_CACHE_MS = 5 * 60 * 1000;
+const lastRideSpots = new Map(); // riderId -> { at, spot }
+
+async function lastRideSpot(riderId) {
+  const hit = lastRideSpots.get(riderId);
+  if (hit && Date.now() - hit.at < LAST_RIDE_CACHE_MS) return hit.spot;
+  let spot = null;
+  const { data, error } = await supabase.from("rides").select("path, endedAt")
+    .eq("riderId", riderId).order("endedAt", { ascending: false }).limit(1);
+  if (!error && data?.[0]) {
+    try {
+      const path = JSON.parse(data[0].path);
+      const last = path[path.length - 1];
+      if (Array.isArray(last) && Number.isFinite(last[0]) && Number.isFinite(last[1])) {
+        spot = { lat: last[0], lng: last[1], recordedAt: data[0].endedAt };
+      }
+    } catch {
+      // unreadable path: no last spot
+    }
+  }
+  lastRideSpots.set(riderId, { at: Date.now(), spot });
+  return spot;
+}
+
+async function addLastRideSpots(rows) {
+  const missing = rows.filter((row) => row.lat == null);
+  for (let i = 0; i < missing.length; i += 10) {
+    const batch = missing.slice(i, i + 10);
+    const spots = await Promise.all(batch.map((row) => lastRideSpot(row.rider.id)));
+    batch.forEach((row, j) => {
+      if (spots[j]) Object.assign(row, spots[j], { fromLastRide: true });
     });
+  }
+  return rows.sort(compareRows);
 }
 
 let cache = { at: 0, promise: null };
 
 export function liveSnapshot() {
   if (!cache.promise || Date.now() - cache.at > CACHE_MS) {
-    const promise = buildSnapshot();
+    const promise = buildSnapshot().then(addLastRideSpots);
     cache = { at: Date.now(), promise };
     promise.catch(() => {
       if (cache.promise === promise) cache = { at: 0, promise: null };
@@ -102,6 +143,7 @@ export function publicLiveRow(row) {
     lng: row.lng,
     recordedAt: row.recordedAt,
     onRoad: row.onRoad,
+    fromLastRide: !!row.fromLastRide,
     rideStartedAt: row.rideStartedAt,
     rideKm: row.rideKm,
     rideSeconds: row.rideSeconds,

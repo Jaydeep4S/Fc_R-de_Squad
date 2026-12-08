@@ -7,7 +7,7 @@ import StatBlock from "../components/StatBlock.jsx";
 import RideHistoryList from "../components/RideHistoryList.jsx";
 import DateRangeFilter from "../components/DateRangeFilter.jsx";
 import AdminCallButtons from "../components/AdminCallButtons.jsx";
-import AuditList from "../components/AuditList.jsx";
+import RiderActivity from "../components/RiderActivity.jsx";
 import { isWithinDateRange } from "../lib/rideMath.js";
 import { getAdminRiderId, setAdminRiderId } from "../lib/myRider.js";
 import { useAdminMe } from "../lib/useAdminMe.js";
@@ -31,7 +31,6 @@ export default function AdminRiderDetail() {
   const [copied, setCopied] = useState(false);
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
-  const [activity, setActivity] = useState([]);
   const [adminRiderId, setAdminRiderIdState] = useState(getAdminRiderId);
   const me = useAdminMe();
 
@@ -39,14 +38,9 @@ export default function AdminRiderDetail() {
     setLoading(true);
     setError("");
     try {
-      const [riderData, rideData, auditData] = await Promise.all([
-        api.adminGetRider(id),
-        api.adminGetRiderRides(id),
-        api.adminAudit({ riderId: id, limit: 50 }),
-      ]);
+      const [riderData, rideData] = await Promise.all([api.adminGetRider(id), api.adminGetRiderRides(id)]);
       setRider(riderData);
       setRides(rideData);
-      setActivity(auditData);
     } catch (err) {
       if (err.message.includes("Invalid or expired") || err.message.includes("Missing admin")) {
         setAdminToken(null);
@@ -66,6 +60,16 @@ export default function AdminRiderDetail() {
     }
     load();
   }, [load, navigate]);
+
+  const sessionExpired = useCallback(
+    (err) => {
+      if (!(err.message.includes("Invalid or expired") || err.message.includes("Missing admin"))) return false;
+      setAdminToken(null);
+      navigate("/admin");
+      return true;
+    },
+    [navigate]
+  );
 
   async function review(status) {
     let reviewNote;
@@ -280,15 +284,7 @@ export default function AdminRiderDetail() {
         />
       </div>
 
-      <div className="card mt-5 p-5">
-        <div className="mb-2 flex items-center justify-between gap-3">
-          <h2 className="font-display text-lg font-extrabold text-ink">Activity</h2>
-          <Link to="/admin/audit" className="text-sm font-bold text-primary">
-            Full audit log →
-          </Link>
-        </div>
-        <AuditList entries={activity} showRider={false} />
-      </div>
+      <RiderActivity riderId={id} onSessionError={sessionExpired} />
     </div>
   );
 }

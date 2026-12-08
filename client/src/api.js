@@ -36,6 +36,18 @@ export const api = {
     return handle(res);
   },
 
+  // Fire-and-forget: tells the admins' activity log what the rider did
+  // (opened their tracker, started/paused/resumed a ride).
+  logActivity(riderId, action) {
+    const via = window.matchMedia?.("(display-mode: standalone)").matches ? "app" : "browser";
+    fetch(`${BASE}/riders/${riderId}/activity`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action, via }),
+      keepalive: true,
+    }).catch(() => {});
+  },
+
   async getStatus(id) {
     const res = await fetch(`${BASE}/riders/${id}/status`);
     return handle(res);

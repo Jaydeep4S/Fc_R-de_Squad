@@ -106,12 +106,16 @@ router.get("/spots", asyncHandler(async (_req, res) => {
 
 router.post("/:id/resolve", asyncHandler(async (req, res) => {
   const { riderId } = req.body || {};
-  const admin = await verifyAdminToken(bearerToken(req));
+  const token = bearerToken(req);
+  const admin = await verifyAdminToken(token);
 
   const alert = await getRow("alerts", "id", req.params.id);
   if (!alert) return res.status(404).json({ error: "Alert not found." });
   if (alert.resolvedAt) return res.json({ ok: true });
   if (!admin && alert.riderId !== riderId) {
+    // An admin login that has expired (or was taken away) is told so, so the
+    // app can ask them to log in again instead of failing silently.
+    if (token) return res.status(401).json({ error: "Invalid or expired session. Please log in again." });
     return res.status(403).json({ error: "Only the rider or an admin can resolve this." });
   }
 

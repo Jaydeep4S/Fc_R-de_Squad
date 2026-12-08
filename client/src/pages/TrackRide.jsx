@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
-import { api } from "../api.js";
+import { api, getAdminToken } from "../api.js";
 import Hero from "../components/Hero.jsx";
 import RideMap from "../components/RideMap.jsx";
 import StatBlock from "../components/StatBlock.jsx";
@@ -31,7 +31,7 @@ import {
   saveActiveRide,
   clearActiveRide,
 } from "../lib/offlineStore.js";
-import { setMyRiderId } from "../lib/myRider.js";
+import { getAdminRiderId, setMyRiderId } from "../lib/myRider.js";
 
 const MIN_ACCURACY_M = 50;
 const SYNC_INTERVAL_MS = 20000;
@@ -108,11 +108,33 @@ export default function TrackRide() {
   const watchIdRef = useRef(null);
   const startTimeRef = useRef(null);
   const distanceKmRef = useRef(0);
+  // The newest accurate GPS fix, even one too close to the last point to be
+  // recorded. Ending a ride adds it, so even a few metres' ride is saved.
+  const latestFixRef = useRef(null);
   const pointsRef = useRef([]);
   const lastPingMsRef = useRef(0);
   const pauseRef = useRef(null);
   const pendingLocationsRef = useRef([]);
   const pendingRidesRef = useRef([]);
+
+  // Activity log: only the rider's own visits, not an admin peeking at
+  // someone else's tracker.
+  const logActivity = useCallback(
+    (action) => {
+      if (getAdminToken() && getAdminRiderId() !== riderId) return;
+      api.logActivity(riderId, action);
+    },
+    [riderId]
+  );
+
+  // "Opened tracker": on load, and when they come back to it after a while
+  // (the server counts reloads within 15 minutes as one visit).
+  useEffect(() => {
+    logActivity("tracker_opened");
+    const onVisible = () => document.visibilityState === "visible" && logActivity("tracker_opened");
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [logActivity]);
 
   useEffect(() => {
     api
@@ -314,12 +336,14 @@ export default function TrackRide() {
     setSpeedKmh(0);
     persistRide();
     setNow(Date.now());
+    logActivity("ride_paused");
   }
 
   function resumeRide() {
     setPause({ pausedAt: pause.pausedAt, resumedAt: Date.now() });
     persistRide();
     setNow(Date.now());
+    logActivity("ride_resumed");
   }
 
   function armWatch() {
@@ -341,6 +365,7 @@ export default function TrackRide() {
         const last = prev[prev.length - 1];
         const hasSpeed = typeof speed === "number" && Number.isFinite(speed);
         const paused = pauseRef.current;
+        if (!paused) latestFixRef.current = fix;
 
         if (paused && !paused.resumedAt) {
           // Paused: nothing counts towards the ride, but squad mates still
@@ -397,6 +422,7 @@ export default function TrackRide() {
     setResumedNotice(false);
     pointsRef.current = [];
     lastPingMsRef.current = 0;
+    latestFixRef.current = null;
     setPoints([]);
     setSpeedKmh(0);
     setWeakGpsM(null);
@@ -408,6 +434,7 @@ export default function TrackRide() {
     setTracking(true);
     persistRide([]);
     armWatch();
+    logActivity("ride_started");
   }
 
   async function stopRide() {
@@ -422,25 +449,35 @@ export default function TrackRide() {
     setPause(null);
     setWeakGpsM(null);
 
-    if (points.length < 2) {
+    if (points.length === 0) {
       setGeoError(
-        points.length === 0
-          ? "No GPS position was recorded, so there's nothing to save. Allow location access and wait until the map shows your position before riding (a phone outdoors works best; laptops usually can't)."
-          : "That ride was too short to save — try tracking a bit longer."
+        "No GPS position was recorded, so there's nothing to save. Allow location access and wait until the map shows your position before riding (a phone outdoors works best; laptops usually can't)."
       );
       clearActiveRide(riderId);
       return;
     }
 
-    const avgSpeedKmh = distanceKm / (durationSeconds / 3600);
+    // Every ride is saved, however short: finish at the newest GPS fix (even
+    // a few metres on), and if there's no newer fix, at the last point.
+    let path = points;
+    let rideKm = distanceKm;
+    const last = path[path.length - 1];
+    const latest = latestFixRef.current;
+    if (latest && latest[2] > last[2]) {
+      rideKm += haversineKm(last, latest);
+      path = [...path, latest];
+    }
+    if (path.length < 2) path = [...path, [last[0], last[1], Math.max(Date.now(), last[2] + 1000)]];
+
+    const avgSpeedKmh = rideKm / (durationSeconds / 3600);
     const payload = {
       riderId,
-      distanceKm,
+      distanceKm: rideKm,
       durationSeconds,
       avgSpeedKmh,
       startedAt: new Date(startTimeRef.current).toISOString(),
       endedAt: new Date().toISOString(),
-      path: points,
+      path,
     };
 
     clearActiveRide(riderId);

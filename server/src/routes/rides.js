@@ -39,7 +39,8 @@ router.post("/", asyncHandler(async (req, res) => {
   if (!rider) return res.status(404).json({ error: "Rider not found." });
 
   const errors = [];
-  if (!isFiniteNumber(distanceKm) || distanceKm <= 0 || distanceKm > 1000) {
+  // Every ride is kept, however short (even a few metres, or 0 km).
+  if (!isFiniteNumber(distanceKm) || distanceKm < 0 || distanceKm > 1000) {
     errors.push("Distance must be a sane number of kilometres.");
   }
   if (!Number.isInteger(durationSeconds) || durationSeconds <= 0 || durationSeconds > 86400) {
