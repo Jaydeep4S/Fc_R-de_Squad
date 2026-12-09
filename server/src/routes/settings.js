@@ -19,7 +19,7 @@ router.get("/", asyncHandler(async (_req, res) => {
 // changes are written.
 async function recheckRides(limitKmh) {
   const rides = await readPages((from, to) =>
-    supabase.from("rides").select("id, path, flagged, flagReason").order("id").range(from, to)
+    supabase.from("rides").select("id, path, avgSpeedKmh, flagged, flagReason").order("id").range(from, to)
   );
   let nowFlagged = 0;
   let cleared = 0;
@@ -31,7 +31,7 @@ async function recheckRides(limitKmh) {
     } catch {
       continue;
     }
-    const { flagged, reason } = detectSuspiciousSpeed(path, limitKmh);
+    const { flagged, reason } = detectSuspiciousSpeed(path, limitKmh, Number(ride.avgSpeedKmh) || 0);
     if (flagged === !!ride.flagged && reason === ride.flagReason) continue;
     if (flagged && !ride.flagged) nowFlagged += 1;
     if (!flagged && ride.flagged) cleared += 1;

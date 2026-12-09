@@ -51,7 +51,8 @@ export default function AdminRideRules() {
   const current = useSettings();
   const [speed, setSpeed] = useState(String(current.flagSpeedKmh));
   const [lap, setLap] = useState(String(current.lapKm));
-  const [recheck, setRecheck] = useState(true);
+  // null = follow the default: re-check when the speed changes.
+  const [recheckChoice, setRecheck] = useState(null);
   const [touched, setTouched] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -69,6 +70,7 @@ export default function AdminRideRules() {
   }, [current, touched]);
 
   const speedChanged = Number(speed) !== current.flagSpeedKmh;
+  const recheck = recheckChoice ?? speedChanged;
 
   async function save(e) {
     e.preventDefault();
@@ -79,10 +81,11 @@ export default function AdminRideRules() {
       const data = await api.adminSaveSettings({
         flagSpeedKmh: Number(speed),
         lapKm: Number(lap),
-        recheck: speedChanged && recheck,
+        recheck,
       });
       storeSettings(data.settings);
       setTouched(false);
+      setRecheck(null);
       setResult(data);
     } catch (err) {
       if (isSessionError(err)) {
@@ -118,8 +121,8 @@ export default function AdminRideRules() {
         <div data-tour="rules-flag">
           <RuleField
             id="flag-speed"
-            label="🚩 Flag rides faster than"
-            hint="A ride is flagged when its average is above this, or it stays above it for a full minute. Flagged rides don't count for best performers."
+            label="🚩 Flag rides at or faster than"
+            hint="A ride is flagged when its average is at or above this, or it stays at or above it for a full minute. Flagged rides don't count for best performers."
             unit="km/h"
             value={speed}
             onChange={edit(setSpeed)}
@@ -127,20 +130,19 @@ export default function AdminRideRules() {
             min={5}
             max={100}
           />
-          {speedChanged && (
-            <label className="mt-3 flex items-start gap-2 rounded-2xl bg-amber-50 p-3 text-sm text-ink">
-              <input
-                type="checkbox"
-                className="mt-1"
-                checked={recheck}
-                onChange={(e) => setRecheck(e.target.checked)}
-              />
-              <span>
-                <span className="font-bold">Re-check all saved rides</span> with the new limit. Rides under it are
-                un-flagged and rides over it are flagged. Leave unticked to apply it to new rides only.
-              </span>
-            </label>
-          )}
+          <label className="mt-3 flex items-start gap-2 rounded-2xl bg-amber-50 p-3 text-sm text-ink">
+            <input
+              type="checkbox"
+              className="mt-1"
+              checked={recheck}
+              onChange={(e) => setRecheck(e.target.checked)}
+            />
+            <span>
+              <span className="font-bold">Re-check all saved rides</span> with {speedChanged ? "the new" : "this"}{" "}
+              limit. Rides under it are un-flagged and rides at or over it are flagged. Leave unticked to apply it
+              to new rides only.
+            </span>
+          </label>
         </div>
 
         <div data-tour="rules-lap">
@@ -161,7 +163,7 @@ export default function AdminRideRules() {
         {result && (
           <div className="rounded-2xl bg-emerald-50 p-3 text-sm text-ink">
             <p className="font-bold text-emerald-700">
-              ✅ Saved. Rides over {result.settings.flagSpeedKmh} km/h are flagged; laps are{" "}
+              ✅ Saved. Rides at {result.settings.flagSpeedKmh} km/h or faster are flagged; laps are{" "}
               {result.settings.lapKm} km.
             </p>
             {result.recheck && (
@@ -177,7 +179,7 @@ export default function AdminRideRules() {
         )}
 
         <button type="submit" disabled={busy} className="btn-primary w-full">
-          {busy ? (speedChanged && recheck ? "Saving and re-checking rides…" : "Saving…") : "Save ride rules"}
+          {busy ? (recheck ? "Saving and re-checking rides…" : "Saving…") : "Save ride rules"}
         </button>
       </form>
     </div>

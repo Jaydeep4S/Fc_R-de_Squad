@@ -123,7 +123,7 @@ export const TOURS = {
       {
         target: "tracker-history",
         title: "Ride history 📈",
-        body: "Every saved ride is listed here, and you can filter by date. Open a ride to see its route and {lap} km lap times. Rides faster than {flag} km/h are flagged for the organisers to check.",
+        body: "Every saved ride is listed here, and you can filter by date. Open a ride to see its route and {lap} km lap times. Rides at {flag} km/h or faster are flagged for the organisers to check.",
       },
       {
         target: "performance-bar",
@@ -217,7 +217,7 @@ export const TOURS = {
         route: "/admin/dashboard",
         target: "admin-tool-flagged",
         title: "Flagged Rides 🚩",
-        body: "Rides over the {flag} km/h speed limit: an average above {flag} km/h, or a full minute above it. Check them before trusting the distance.",
+        body: "Rides at or over the {flag} km/h speed limit: an average of {flag} km/h or more, or a full minute at that speed. Check them before trusting the distance.",
       },
       {
         route: "/admin/dashboard",

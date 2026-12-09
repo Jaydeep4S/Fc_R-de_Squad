@@ -58,7 +58,7 @@ router.post("/", asyncHandler(async (req, res) => {
   if (errors.length) return res.status(400).json({ error: errors.join(" ") });
 
   const { flagSpeedKmh } = await getSettings();
-  const { flagged, reason } = detectSuspiciousSpeed(path, flagSpeedKmh);
+  const { flagged, reason } = detectSuspiciousSpeed(path, flagSpeedKmh, avgSpeedKmh);
   const id = crypto.randomUUID();
   await insertRow("rides", {
     id,

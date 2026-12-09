@@ -220,7 +220,7 @@ export default function PerformancePanel() {
             </>
           )}
 
-          <p className="mt-3 text-center text-[11px] text-muted">Flagged rides (over {flagSpeedKmh} km/h) don't count.</p>
+          <p className="mt-3 text-center text-[11px] text-muted">Flagged rides ({flagSpeedKmh} km/h or faster) don't count.</p>
         </div>
       )}
     </div>

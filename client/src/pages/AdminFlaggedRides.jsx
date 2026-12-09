@@ -35,8 +35,8 @@ export default function AdminFlaggedRides() {
         <div>
           <h1 className="font-display text-2xl font-extrabold text-ink">Flagged Rides 🚩</h1>
           <p className="text-sm text-muted">
-            Rides over the {flagSpeedKmh} km/h speed limit: an average above {flagSpeedKmh} km/h, or a full
-            minute above it. Worth a second look before trusting the distance.{" "}
+            Rides at or over the {flagSpeedKmh} km/h speed limit: an average of {flagSpeedKmh} km/h or more, or a full
+            minute at that speed. Worth a second look before trusting the distance.{" "}
             <Link to="/admin/rules" className="font-bold text-primary">Change the limit →</Link>
           </p>
         </div>
