@@ -13,6 +13,10 @@ import DestinationCard from "../components/DestinationCard.jsx";
 import { useDestination } from "../lib/useDestination.js";
 import { useSosSpots } from "../lib/useSosSpots.js";
 import { useMyPosition } from "../lib/useMyPosition.js";
+import { useWakeLock } from "../lib/useWakeLock.js";
+import { watchRideLocation } from "../lib/rideGps.js";
+import { isNativeApp } from "../lib/platform.js";
+import { askForTrackingNotification } from "../lib/nativeApp.js";
 import SosNearby from "../components/SosNearby.jsx";
 import {
   haversineKm,
@@ -48,6 +52,8 @@ const STILL_SPEED_MS = 0.5; // the phone's own speed reading below this = not mo
 // mates and admins can see the rider is still there.
 const STILL_PING_MS = 60000;
 const FIX_FOR_SOS_MS = 8000;
+// A jump this far after a GPS gap is worth telling the rider about.
+const GPS_GAP_NOTICE_M = 200;
 
 // One quick location reading, for an SOS raised while not tracking a ride.
 function currentFix() {
@@ -61,14 +67,22 @@ function currentFix() {
   });
 }
 
+// Error codes as in the browser's GeolocationPositionError (the app's GPS uses
+// the same ones).
+const GEO_DENIED = 1;
+const GEO_UNAVAILABLE = 2;
+const GEO_TIMEOUT = 3;
+
 function geoErrorMessage(err) {
-  if (err.code === err.PERMISSION_DENIED) {
-    return "Location access was denied. Allow location permission for this site to track a ride.";
+  if (err.code === GEO_DENIED) {
+    return isNativeApp()
+      ? "Location access is off for FC Ride Squad. Open settings, tap Permissions → Location, and choose \"Allow all the time\" so your ride keeps recording with the screen off."
+      : "Location access was denied. Allow location permission for this site to track a ride.";
   }
-  if (err.code === err.POSITION_UNAVAILABLE) {
+  if (err.code === GEO_UNAVAILABLE) {
     return "Couldn't determine your location. Try again outdoors with GPS enabled.";
   }
-  if (err.code === err.TIMEOUT) {
+  if (err.code === GEO_TIMEOUT) {
     return "Still waiting for a GPS fix — this can take up to 30s outdoors, longer indoors. Tracking will pick up automatically once found.";
   }
   return "Something went wrong reading your location.";
@@ -85,6 +99,8 @@ export default function TrackRide() {
   const [distanceKm, setDistanceKm] = useState(0);
   const [now, setNow] = useState(Date.now());
   const [geoError, setGeoError] = useState("");
+  // In the app, a way to open its settings when location access is off.
+  const [openGeoSettings, setOpenGeoSettings] = useState(null);
   const [saving, setSaving] = useState(false);
   const [justSaved, setJustSaved] = useState(null);
   const [resumedNotice, setResumedNotice] = useState(false);
@@ -97,6 +113,8 @@ export default function TrackRide() {
   // Resume until the next GPS fix starts a fresh stretch of the ride.
   const [pause, setPauseState] = useState(null);
   const [weakGpsM, setWeakGpsM] = useState(null);
+  // Last time the phone lost GPS mid-ride (screen off): { minutes, km }.
+  const [gpsGap, setGpsGap] = useState(null);
   const destination = useDestination();
   const sosSpots = useSosSpots();
   const [sosBusy, setSosBusy] = useState(false);
@@ -108,7 +126,8 @@ export default function TrackRide() {
   const [dateTo, setDateTo] = useState("");
   const [messages, setMessages] = useState([]);
 
-  const watchIdRef = useRef(null);
+  const stopWatchRef = useRef(null); // stops the ride's GPS
+  const rideTokenRef = useRef(0); // changes when a ride ends
   const startTimeRef = useRef(null);
   const distanceKmRef = useRef(0);
   // The newest accurate GPS fix, even one too close to the last point to be
@@ -223,7 +242,7 @@ export default function TrackRide() {
 
   useEffect(() => {
     return () => {
-      if (watchIdRef.current != null) navigator.geolocation.clearWatch(watchIdRef.current);
+      stopWatchRef.current?.();
     };
   }, []);
 
@@ -256,6 +275,8 @@ export default function TrackRide() {
 
   const myPosition = useMyPosition(points.length > 0 ? points[points.length - 1] : null);
   const manuallyPaused = tracking && !!pause && !pause.resumedAt;
+  // The app records with the screen off; a browser needs the screen kept on.
+  const wakeLock = useWakeLock(tracking && !manuallyPaused && !isNativeApp());
   const lastActiveMs = pause?.resumedAt ?? (points.length > 0 ? points[points.length - 1][2] : null);
   const autoPaused =
     tracking && !manuallyPaused && lastActiveMs != null && now - lastActiveMs > AUTO_PAUSE_SECONDS * 1000;
@@ -298,11 +319,11 @@ export default function TrackRide() {
     if (pendingRidesRef.current.length > 0) {
       const [next, ...rest] = pendingRidesRef.current;
       try {
-        const { id } = await api.saveRide(next);
+        const saved = await api.saveRide(next);
         pendingRidesRef.current = rest;
         savePendingRides(riderId, rest);
         updatePendingCounts();
-        setJustSaved({ id, ...next });
+        setJustSaved({ ...next, ...saved });
         const refreshed = await api.getRiderRides(riderId);
         setRides(refreshed);
       } catch (err) {
@@ -350,9 +371,11 @@ export default function TrackRide() {
   }
 
   function armWatch() {
-    watchIdRef.current = navigator.geolocation.watchPosition(
+    stopWatchRef.current?.();
+    stopWatchRef.current = watchRideLocation(
       (pos) => {
         setGeoError("");
+        setOpenGeoSettings(null);
         const { latitude, longitude, accuracy, speed } = pos.coords;
         if (accuracy && accuracy > MIN_ACCURACY_M) {
           // Too imprecise to measure a ride with (typical of laptops, or
@@ -405,18 +428,26 @@ export default function TrackRide() {
             }
             return;
           }
+          const gapMs = fixTimeMs - last[2];
+          if (gapMs > AUTO_PAUSE_SECONDS * 1000 && movedM >= GPS_GAP_NOTICE_M) {
+            // No fixes for a while, yet we're somewhere else: the screen was
+            // off (or the page in the background). The server fills the road in.
+            setGpsGap({ minutes: Math.max(1, Math.round(gapMs / 60000)), km: movedM / 1000 });
+          }
           distanceKmRef.current += movedM / 1000;
-          setSpeedKmh(hasSpeed ? speed * 3.6 : sinceLastKmh);
+          setSpeedKmh(hasSpeed && gapMs <= AUTO_PAUSE_SECONDS * 1000 ? speed * 3.6 : sinceLastKmh);
         }
         addPoint(fix);
       },
-      (err) => setGeoError(geoErrorMessage(err)),
-      { enableHighAccuracy: true, maximumAge: 5000, timeout: 30000 }
+      (err) => {
+        setGeoError(geoErrorMessage(err));
+        setOpenGeoSettings(() => err.openSettings || null);
+      }
     );
   }
 
   function startRide() {
-    if (!navigator.geolocation) {
+    if (!isNativeApp() && !navigator.geolocation) {
       setGeoError("This browser doesn't support location tracking.");
       return;
     }
@@ -429,6 +460,7 @@ export default function TrackRide() {
     setPoints([]);
     setSpeedKmh(0);
     setWeakGpsM(null);
+    setGpsGap(null);
     setPause(null);
     setDistanceKm(0);
     distanceKmRef.current = 0;
@@ -436,17 +468,25 @@ export default function TrackRide() {
     setNow(Date.now());
     setTracking(true);
     persistRide([]);
-    armWatch();
+    if (isNativeApp()) {
+      // Notification first: the GPS permission prompt comes right after it.
+      // (Skipped if the ride was ended while the prompt was open.)
+      const token = rideTokenRef.current;
+      askForTrackingNotification().finally(() => {
+        if (rideTokenRef.current === token) armWatch();
+      });
+    } else {
+      armWatch();
+    }
     logActivity("ride_started");
   }
 
   async function stopRide() {
-    if (watchIdRef.current != null) {
-      navigator.geolocation.clearWatch(watchIdRef.current);
-      watchIdRef.current = null;
-    }
+    stopWatchRef.current?.();
+    stopWatchRef.current = null;
     // Moving time only, same as the live timer.
     const durationSeconds = Math.max(1, Math.round(rideSeconds(Date.now())));
+    rideTokenRef.current += 1;
     setTracking(false);
     setResumedNotice(false);
     setPause(null);
@@ -486,8 +526,10 @@ export default function TrackRide() {
     clearActiveRide(riderId);
     setSaving(true);
     try {
-      const { id } = await api.saveRide(payload);
-      setJustSaved({ id, ...payload });
+      // The server measures the ride from its path, filling any GPS gaps
+      // along the road, so show its numbers.
+      const saved = await api.saveRide(payload);
+      setJustSaved({ ...payload, ...saved });
       const refreshed = await api.getRiderRides(riderId);
       setRides(refreshed);
     } catch {
@@ -707,6 +749,30 @@ export default function TrackRide() {
               with a clear view of the sky. Laptops usually can't track rides, so use your phone.
             </p>
           )}
+          {tracking && !manuallyPaused && isNativeApp() && (
+            <p className="mt-4 rounded-2xl bg-emerald-50 p-3 text-center text-xs font-bold text-emerald-700">
+              📍 Recording, even with the screen off or no internet. You can lock your phone; the ride syncs when
+              you're back online.
+            </p>
+          )}
+          {tracking && !manuallyPaused && wakeLock === "on" && (
+            <p className="mt-4 rounded-2xl bg-emerald-50 p-3 text-center text-xs font-bold text-emerald-700">
+              🔆 The screen stays on while you ride, so GPS keeps tracking. Keep this page open (turn the
+              brightness down to save battery).
+            </p>
+          )}
+          {tracking && !manuallyPaused && wakeLock === "unsupported" && (
+            <p className="mt-4 rounded-2xl bg-amber-100 p-3 text-center text-sm font-bold text-amber-700">
+              ⚠️ This phone can switch the screen off, and GPS stops when it does. Before riding, set Settings →
+              Display → Screen timeout to 10 minutes or more, and keep this page open.
+            </p>
+          )}
+          {tracking && gpsGap && (
+            <p className="mt-4 rounded-2xl bg-amber-100 p-3 text-center text-sm font-bold text-amber-700">
+              📵 GPS was off for about {gpsGap.minutes} min (screen off or another app open). The road you rode in
+              that time is filled in when you finish the ride. Keep this page on screen to track every metre.
+            </p>
+          )}
           {tracking && points.length === 0 && weakGpsM == null && !geoError && !manuallyPaused && (
             <p className="mt-4 rounded-2xl bg-surface p-3 text-center text-sm font-bold text-muted">
               📡 Finding your GPS position…
@@ -738,6 +804,11 @@ export default function TrackRide() {
               }`}
             >
               {geoError}
+              {openGeoSettings && (
+                <button type="button" onClick={openGeoSettings} className="mt-2 block w-full rounded-xl bg-white/70 py-2">
+                  ⚙️ Open settings
+                </button>
+              )}
             </p>
           )}
 
@@ -793,6 +864,12 @@ export default function TrackRide() {
             <p className="text-sm text-muted">
               {justSaved.distanceKm.toFixed(2)} km at {justSaved.avgSpeedKmh.toFixed(1)} km/h avg
             </p>
+            {justSaved.filledGaps > 0 && (
+              <p className="mt-2 text-xs text-muted">
+                📵 GPS was lost {justSaved.filledGaps === 1 ? "once" : `${justSaved.filledGaps} times`} (screen off),
+                so the road between was filled in. It shows as a dotted line on the map.
+              </p>
+            )}
           </div>
         )}
 

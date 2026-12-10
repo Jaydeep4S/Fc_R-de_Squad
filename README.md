@@ -97,6 +97,38 @@ the Render service.
 
 The Supabase secret key belongs only in Render's environment settings or local `server/.env`.
 Never add it to Vercel's frontend variables or commit it to GitHub.
+## Android app
+
+`client/android` is an Android app built from the same React code with
+[Capacitor](https://capacitorjs.com). Unlike the website, it keeps recording a ride with the
+screen off, with another app open, or with no internet, the way Strava does. While a ride
+is recording, Android shows a "tracking your ride" notification. Rides and locations queue
+on the phone and sync once there's signal. The app's screens are built in, and the last
+copy of the rider's data is kept on the phone, so it opens with no internet.
+
+1. In `client/.env.android`, set `VITE_API_URL` to the live API's address (https).
+2. `cd client` then `npm run android:build` (builds the app files and copies them into `android/`).
+3. `npm run android:open` opens Android Studio. Press Run for a phone or emulator, or use
+   **Build → Generate Signed App Bundle / APK** for an APK to share or a bundle for Google Play.
+
+Run step 2 again after any change in `client/src`. Debug builds may use plain http (for
+testing against the API on your PC); release builds need https.
+
+## iPhone app
+
+`client/ios` is the iPhone version of the same app (iOS 16 or newer). It also records with
+the screen locked: iOS shows a blue location indicator while it does. Building it needs a Mac
+with Xcode and an Apple Developer account ($99/year; to install on your own iPhone only,
+a free Apple ID works for 7 days at a time).
+
+On the Mac:
+
+1. Copy the project, then `cd client` and `npm install`.
+2. `npm run ios:build` (uses the same `client/.env.android` server address) and `npm run ios:open`.
+3. In Xcode, select the **App** target → **Signing & Capabilities**, choose your team, and press
+   Run with your iPhone connected. For riders, use **Product → Archive** and upload to
+   TestFlight or the App Store.
+
 ## Running with Docker
 
 ```

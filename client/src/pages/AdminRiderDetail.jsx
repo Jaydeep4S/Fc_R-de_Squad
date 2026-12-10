@@ -12,6 +12,7 @@ import { isWithinDateRange } from "../lib/rideMath.js";
 import { getAdminRiderId, setAdminRiderId } from "../lib/myRider.js";
 import { useAdminMe } from "../lib/useAdminMe.js";
 import AdminRoleCard from "../components/AdminRoleCard.jsx";
+import { publicPageUrl } from "../lib/platform.js";
 
 function calcAge(birthDate) {
   const dob = new Date(birthDate);
@@ -102,7 +103,7 @@ export default function AdminRiderDetail() {
   }
 
   async function copyTrackingLink() {
-    const url = `${window.location.origin}/rides/${id}`;
+    const url = publicPageUrl(`rides/${id}`);
     try {
       await navigator.clipboard.writeText(url);
       setCopied(true);

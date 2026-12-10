@@ -41,8 +41,10 @@ export function formatRelativeTime(isoString) {
 
 // The tracker pauses its timer once the rider hasn't moved for this long.
 export const AUTO_PAUSE_SECONDS = 45;
-
-const cappedSeconds = (ms) => Math.min(Math.max(0, ms / 1000), AUTO_PAUSE_SECONDS);
+// GPS gaps (screen off, tunnel…): if the rider still covered ground at this
+// average speed or more across the gap, they were riding the whole time.
+// Same rules as the server (server/src/lib/rideMath.js): keep them in step.
+export const GAP_MOVING_KMH = 5;
 
 // A path point is [lat, lng, epochMs]. After the rider pauses and resumes, the
 // first point is a "break": [lat, lng, epochMs, pausedAtMs, resumedAtMs]. No
@@ -52,26 +54,41 @@ export function isBreakPoint(point) {
   return point.length >= 5;
 }
 
-// Seconds of riding between two consecutive points (or from `prevMs`).
-export function segmentSeconds(prevMs, point) {
-  if (isBreakPoint(point)) return cappedSeconds(point[3] - prevMs) + cappedSeconds(point[2] - point[4]);
-  return cappedSeconds(point[2] - prevMs);
+// A point the server filled in along the road where the phone lost GPS
+// (screen off): [lat, lng, epochMs, 0].
+export function isEstimatedPoint(point) {
+  return point.length === 4;
 }
 
-// Time spent moving along `path`. A gap between two fixes counts for at most
-// AUTO_PAUSE_SECONDS: that's how long the live timer keeps running before it
-// auto-pauses. A manual pause counts for nothing. Optionally counts from
-// `startMs` (when the rider tapped Start) and up to `endMs` (now, or the
-// moment they paused).
+// Seconds of riding in a gap of `gapMs` with no GPS fix, during which the rider
+// moved `km`. Short gaps count in full. A longer gap counts in full if the rider
+// kept moving across it; otherwise only as long as covering `km` takes at
+// GAP_MOVING_KMH (and at least AUTO_PAUSE_SECONDS, like the live timer).
+export function gapRidingSeconds(gapMs, km = 0) {
+  const gap = Math.max(0, gapMs / 1000);
+  if (gap <= AUTO_PAUSE_SECONDS) return gap;
+  return Math.min(gap, Math.max(AUTO_PAUSE_SECONDS, (km / GAP_MOVING_KMH) * 3600));
+}
+
+// Seconds of riding from `prev` (the previous point, or a time in ms) to `point`.
+export function segmentSeconds(prev, point) {
+  const prevMs = Array.isArray(prev) ? prev[2] : prev;
+  if (isBreakPoint(point)) return gapRidingSeconds(point[3] - prevMs) + gapRidingSeconds(point[2] - point[4]);
+  return gapRidingSeconds(point[2] - prevMs, Array.isArray(prev) ? haversineKm(prev, point) : 0);
+}
+
+// Time spent moving along `path`. Optionally counts from `startMs` (when the
+// rider tapped Start) and up to `endMs` (now, or the moment they paused); the
+// wait for a next fix counts for at most AUTO_PAUSE_SECONDS, like the timer.
 export function movingSeconds(path, startMs = path[0]?.[2], endMs = null) {
-  const capped = cappedSeconds;
   let total = 0;
   let prev = startMs;
   for (const point of path) {
     if (prev != null) total += segmentSeconds(prev, point);
-    prev = point[2];
+    prev = point;
   }
-  if (endMs != null && prev != null) total += capped(endMs - prev);
+  const lastMs = Array.isArray(prev) ? prev[2] : prev;
+  if (endMs != null && lastMs != null) total += gapRidingSeconds(endMs - lastMs);
   return total;
 }
 

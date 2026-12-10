@@ -2,15 +2,19 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { VitePWA } from "vite-plugin-pwa";
 
-const base = process.env.GITHUB_REPOSITORY === "Jaydeep4S/Fc_R-de_Squad"
+// `vite build --mode android` builds the Android app (see capacitor.config.json):
+// the app ships its own files, so it lives at "/" and needs no service worker.
+export default defineConfig(({ mode }) => {
+const nativeApp = mode === "android";
+const base = !nativeApp && process.env.GITHUB_REPOSITORY === "Jaydeep4S/Fc_R-de_Squad"
   ? "/Fc_R-de_Squad/"
   : "/";
 
-export default defineConfig({
+return {
   base,
   plugins: [
     react(),
-    VitePWA({
+    !nativeApp && VitePWA({
       registerType: "autoUpdate",
       includeAssets: ["logo-icon.png", "logo-full.jpg"],
       manifest: {
@@ -59,4 +63,5 @@ export default defineConfig({
       },
     },
   },
+};
 });

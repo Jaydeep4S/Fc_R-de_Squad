@@ -19,7 +19,7 @@ export default function Navbar() {
   const links = LINKS.map((l) => (l.to === "/rides" && myRiderId ? { ...l, to: `/rides/${myRiderId}` } : l));
 
   return (
-    <div className="sticky top-0 z-20 bg-surface/80 px-4 pb-2 pt-4 backdrop-blur">
+    <div className="safe-top-pad sticky top-0 z-20 bg-surface/80 px-4 pb-2 backdrop-blur">
       <div className="mx-auto max-w-3xl">
         <div className="card flex items-center justify-between gap-3 px-4 py-3">
           <NavLink to="/" className="flex items-center gap-3">

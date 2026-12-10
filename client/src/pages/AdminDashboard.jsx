@@ -6,6 +6,7 @@ import StatusBadge from "../components/StatusBadge.jsx";
 import AdminCallButtons from "../components/AdminCallButtons.jsx";
 import { getAdminRiderId } from "../lib/myRider.js";
 import { useAdminMe } from "../lib/useAdminMe.js";
+import { publicPageUrl } from "../lib/platform.js";
 
 const TABS = [
   { key: "all", label: "All riders", icon: "📋" },
@@ -145,7 +146,7 @@ export default function AdminDashboard() {
   }
 
   async function copyTrackingLink(id) {
-    const url = `${window.location.origin}/rides/${id}`;
+    const url = publicPageUrl(`rides/${id}`);
     try {
       await navigator.clipboard.writeText(url);
       setCopiedId(id);

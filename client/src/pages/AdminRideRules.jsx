@@ -139,8 +139,9 @@ export default function AdminRideRules() {
             />
             <span>
               <span className="font-bold">Re-check all saved rides</span> with {speedChanged ? "the new" : "this"}{" "}
-              limit. Rides under it are un-flagged and rides at or over it are flagged. Leave unticked to apply it
-              to new rides only.
+              limit. Rides under it are un-flagged and rides at or over it are flagged. Rides where the phone lost
+              GPS (screen off) are measured again, with the road filled in. Leave unticked to apply it to new rides
+              only.
             </span>
           </label>
         </div>
@@ -169,10 +170,18 @@ export default function AdminRideRules() {
             {result.recheck && (
               <p className="mt-1">
                 Re-checked {result.recheck.checked} rides: {result.recheck.nowFlagged} newly flagged,{" "}
-                {result.recheck.cleared} un-flagged.{" "}
+                {result.recheck.cleared} un-flagged
+                {result.recheck.repaired > 0 && `, ${result.recheck.repaired} re-measured after GPS gaps`}.{" "}
                 <Link to="/admin/flagged" className="font-bold text-primary">
                   See flagged rides →
                 </Link>
+              </p>
+            )}
+            {result.recheck?.gapsFailed > 0 && (
+              <p className="mt-1 text-amber-700">
+                The road couldn't be found for {result.recheck.gapsFailed} GPS gap
+                {result.recheck.gapsFailed > 1 ? "s" : ""} (no reply from the map service). Re-check again later to
+                retry them.
               </p>
             )}
           </div>

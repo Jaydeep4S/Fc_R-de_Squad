@@ -10,8 +10,8 @@ function lap(number, km, ms, complete) {
 
 // Splits a ride into laps of `lapKm` (1 km splits, 5 km laps…). `path` is
 // [lat, lng, epochMs][], in order. Lap times use moving time, like the live
-// timer: a stop counts for at most AUTO_PAUSE_SECONDS and a manual pause not at
-// all. Distance moved while paused doesn't count. The moment each mark is
+// timer: a stop counts for at most AUTO_PAUSE_SECONDS, a GPS gap while riding
+// counts in full, and a manual pause not at all. Distance moved while paused doesn't count. The moment each mark is
 // crossed is interpolated between the GPS fixes either side of it. Whatever
 // is left after the last full lap is returned as a final, incomplete lap.
 export function computeLaps(path, lapKm = LAP_KM) {
@@ -27,7 +27,7 @@ export function computeLaps(path, lapKm = LAP_KM) {
     const a = path[i - 1];
     const b = path[i];
     const segmentKm = isBreakPoint(b) ? 0 : haversineKm(a, b);
-    const segmentMs = segmentSeconds(a[2], b) * 1000;
+    const segmentMs = segmentSeconds(a, b) * 1000;
     while (segmentKm > 0 && coveredKm + segmentKm >= nextMarkKm) {
       const fraction = (nextMarkKm - coveredKm) / segmentKm;
       const markMs = movingMs + fraction * segmentMs;

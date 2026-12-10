@@ -9,6 +9,7 @@ import { haversineKm } from "./geo.js";
 export const DEFAULT_SPEED_LIMIT_KMH = 25;
 const MIN_SUSTAINED_SECONDS = 60;
 const MIN_SEGMENT_SECONDS = 5; // ignore noisy back-to-back GPS fixes
+const MIN_AVERAGE_KM = 0.2; // a few metres of GPS wobble can't be judged by its average
 
 // `path` is an array of [lat, lng, epochMs] points, in order. A point with two
 // more numbers ([…, pausedAtMs, resumedAtMs]) is the first one after a manual
@@ -63,7 +64,7 @@ export function detectSuspiciousSpeed(path, limitKmh = DEFAULT_SPEED_LIMIT_KMH, 
   const pathAvgKmh = totalSeconds > 0 ? totalKm / (totalSeconds / 3600) : 0;
   const savedAvgKmh = Number.isFinite(reportedAvgKmh) ? reportedAvgKmh : 0;
   const avgKmh = Math.max(pathAvgKmh, savedAvgKmh);
-  const fastAverage = avgKmh >= limitKmh;
+  const fastAverage = totalKm >= MIN_AVERAGE_KM && avgKmh >= limitKmh;
   const sustained = best.seconds >= MIN_SUSTAINED_SECONDS;
 
   let reason = null;

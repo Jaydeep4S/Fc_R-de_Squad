@@ -4,6 +4,7 @@ import { getRow, insertRow } from "../db.js";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { detectSuspiciousSpeed } from "../lib/cheatDetection.js";
 import { getSettings } from "../lib/settings.js";
+import { measureRide } from "../lib/gapFill.js";
 import { logAudit, riderActor } from "../lib/audit.js";
 
 const router = express.Router();
@@ -57,18 +58,21 @@ router.post("/", asyncHandler(async (req, res) => {
   }
   if (errors.length) return res.status(400).json({ error: errors.join(" ") });
 
+  // Distance and time come from the path itself, with any GPS gaps (screen
+  // off) filled in along the road, rather than the phone's straight-line sums.
+  const measured = await measureRide(path, startedAt, endedAt);
   const { flagSpeedKmh } = await getSettings();
-  const { flagged, reason } = detectSuspiciousSpeed(path, flagSpeedKmh, avgSpeedKmh);
+  const { flagged, reason } = detectSuspiciousSpeed(measured.path, flagSpeedKmh, measured.avgSpeedKmh);
   const id = crypto.randomUUID();
   await insertRow("rides", {
     id,
     riderId,
-    distanceKm,
-    durationSeconds,
-    avgSpeedKmh,
+    distanceKm: measured.distanceKm,
+    durationSeconds: measured.durationSeconds,
+    avgSpeedKmh: measured.avgSpeedKmh,
     startedAt,
     endedAt,
-    path: JSON.stringify(path),
+    path: JSON.stringify(measured.path),
     createdAt: new Date().toISOString(),
     flagged,
     flagReason: reason,
@@ -78,9 +82,19 @@ router.post("/", asyncHandler(async (req, res) => {
     riderId,
     ...riderActor(rider),
     action: flagged ? "ride_flagged" : "ride_saved",
-    details: `${distanceKm.toFixed(2)} km at ${avgSpeedKmh.toFixed(1)} km/h${flagged ? ` — ${reason}` : ""}`,
+    details:
+      `${measured.distanceKm.toFixed(2)} km at ${measured.avgSpeedKmh.toFixed(1)} km/h` +
+      (measured.filledGaps ? ` (${measured.filledGaps} GPS gap${measured.filledGaps > 1 ? "s" : ""} filled along the road)` : "") +
+      (flagged ? ` — ${reason}` : ""),
   });
-  res.status(201).json({ id });
+  res.status(201).json({
+    id,
+    distanceKm: measured.distanceKm,
+    durationSeconds: measured.durationSeconds,
+    avgSpeedKmh: measured.avgSpeedKmh,
+    path: measured.path,
+    filledGaps: measured.filledGaps,
+  });
 }));
 
 router.get("/:rideId", asyncHandler(async (req, res) => {

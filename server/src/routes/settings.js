@@ -5,6 +5,7 @@ import { requireAdmin } from "../middleware/auth.js";
 import { logAudit, adminActor } from "../lib/audit.js";
 import { detectSuspiciousSpeed } from "../lib/cheatDetection.js";
 import { getSettings, parseSetting, saveSettings } from "../lib/settings.js";
+import { hasGpsGaps, measureRide } from "../lib/gapFill.js";
 
 // Ride rules: flag speed and lap distance. Everyone can read them (the
 // tracker needs the lap); only admins can change them.
@@ -15,14 +16,22 @@ router.get("/", asyncHandler(async (_req, res) => {
 }));
 
 // Applies the flag speed to every saved ride, so the flagged list and the
-// best-performer rankings follow the new rule. Only rides whose result
-// changes are written.
+// best-performer rankings follow the new rule. Rides where the phone lost GPS
+// (screen off) are measured again too: gaps filled along the road, and the
+// time across them counted. Only rides whose result changes are written.
 async function recheckRides(limitKmh) {
   const rides = await readPages((from, to) =>
-    supabase.from("rides").select("id, path, avgSpeedKmh, flagged, flagReason").order("id").range(from, to)
+    supabase
+      .from("rides")
+      .select("id, path, startedAt, endedAt, distanceKm, durationSeconds, avgSpeedKmh, flagged, flagReason")
+      .order("id")
+      .range(from, to)
   );
   let nowFlagged = 0;
   let cleared = 0;
+  let repaired = 0;
+  let gapsFilled = 0;
+  let gapsFailed = 0;
   const updates = [];
   for (const ride of rides) {
     let path;
@@ -31,20 +40,42 @@ async function recheckRides(limitKmh) {
     } catch {
       continue;
     }
-    const { flagged, reason } = detectSuspiciousSpeed(path, limitKmh, Number(ride.avgSpeedKmh) || 0);
-    if (flagged === !!ride.flagged && reason === ride.flagReason) continue;
-    if (flagged && !ride.flagged) nowFlagged += 1;
-    if (!flagged && ride.flagged) cleared += 1;
-    updates.push({ id: ride.id, flagged, flagReason: reason });
+    const update = {};
+    let avgSpeedKmh = Number(ride.avgSpeedKmh) || 0;
+    if (hasGpsGaps(path)) {
+      const measured = await measureRide(path, ride.startedAt, ride.endedAt);
+      gapsFilled += measured.filledGaps;
+      gapsFailed += measured.failedGaps;
+      const changed =
+        measured.path.length !== path.length ||
+        Math.abs(measured.distanceKm - Number(ride.distanceKm)) > 0.001 ||
+        measured.durationSeconds !== ride.durationSeconds;
+      if (changed) {
+        Object.assign(update, {
+          path: JSON.stringify(measured.path),
+          distanceKm: measured.distanceKm,
+          durationSeconds: measured.durationSeconds,
+          avgSpeedKmh: measured.avgSpeedKmh,
+        });
+        repaired += 1;
+      }
+      path = measured.path;
+      avgSpeedKmh = measured.avgSpeedKmh;
+    }
+    const { flagged, reason } = detectSuspiciousSpeed(path, limitKmh, avgSpeedKmh);
+    if (flagged !== !!ride.flagged || reason !== ride.flagReason) {
+      if (flagged && !ride.flagged) nowFlagged += 1;
+      if (!flagged && ride.flagged) cleared += 1;
+      Object.assign(update, { flagged, flagReason: reason });
+    }
+    if (Object.keys(update).length) updates.push({ id: ride.id, update });
   }
   for (let i = 0; i < updates.length; i += 10) {
     await Promise.all(
-      updates.slice(i, i + 10).map((u) =>
-        run(supabase.from("rides").update({ flagged: u.flagged, flagReason: u.flagReason }).eq("id", u.id))
-      )
+      updates.slice(i, i + 10).map((u) => run(supabase.from("rides").update(u.update).eq("id", u.id)))
     );
   }
-  return { checked: rides.length, nowFlagged, cleared };
+  return { checked: rides.length, nowFlagged, cleared, repaired, gapsFilled, gapsFailed };
 }
 
 router.put("/", requireAdmin, asyncHandler(async (req, res) => {
@@ -64,7 +95,12 @@ router.put("/", requireAdmin, asyncHandler(async (req, res) => {
   const parts = [];
   if (changes.flagSpeedKmh !== undefined) parts.push(`flag speed ${before.flagSpeedKmh} → ${changes.flagSpeedKmh} km/h`);
   if (changes.lapKm !== undefined) parts.push(`lap ${before.lapKm} → ${changes.lapKm} km`);
-  if (recheck) parts.push(`re-checked ${recheck.checked} rides: ${recheck.nowFlagged} newly flagged, ${recheck.cleared} cleared`);
+  if (recheck) {
+    parts.push(
+      `re-checked ${recheck.checked} rides: ${recheck.nowFlagged} newly flagged, ${recheck.cleared} cleared, ` +
+        `${recheck.repaired} re-measured after GPS gaps`
+    );
+  }
   if (parts.length) {
     void logAudit({ ...adminActor(req), action: "settings_changed", details: `Ride rules: ${parts.join("; ")}` });
   }

@@ -1,3 +1,4 @@
+import { isInstalledApp } from "./lib/platform.js";
 const apiOrigin = (import.meta.env.VITE_API_URL || "").replace(/\/+$/, "");
 const BASE = `${apiOrigin}/api`;
 
@@ -39,7 +40,7 @@ export const api = {
   // Fire-and-forget: tells the admins' activity log what the rider did
   // (opened their tracker, started/paused/resumed a ride).
   logActivity(riderId, action) {
-    const via = window.matchMedia?.("(display-mode: standalone)").matches ? "app" : "browser";
+    const via = isInstalledApp() ? "app" : "browser";
     fetch(`${BASE}/riders/${riderId}/activity`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },

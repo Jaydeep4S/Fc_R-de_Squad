@@ -42,7 +42,7 @@ export default function App() {
         <Route path="/rides/:riderId" element={<TrackRide />} />
       </Routes>
       {/* Room so the performance bar never covers the end of a page. */}
-      <div aria-hidden className="h-24" />
+      <div aria-hidden className="h-24" style={{ marginBottom: "env(safe-area-inset-bottom, 0px)" }} />
       <PerformanceBar />
     </TourProvider>
   );

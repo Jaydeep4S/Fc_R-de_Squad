@@ -51,7 +51,7 @@ export default function PerformanceBar() {
         data-tour="performance-bar"
         onClick={() => setOpen(true)}
         aria-label="Open best performers"
-        className="fixed inset-x-3 bottom-3 z-30 mx-auto flex max-w-xl items-center gap-2 rounded-2xl bg-night px-3 py-2.5 text-left text-white shadow-soft transition active:scale-[0.99]"
+        className="safe-bottom-bar fixed inset-x-3 z-30 mx-auto flex max-w-xl items-center gap-2 rounded-2xl bg-night px-3 py-2.5 text-left text-white shadow-soft transition active:scale-[0.99]"
       >
         <span className="text-xl">🏆</span>
         <span className="grid min-w-0 flex-1 grid-cols-2 gap-2">
@@ -78,7 +78,7 @@ export default function PerformanceBar() {
             aria-modal="true"
             aria-labelledby="performance-title"
             onClick={(e) => e.stopPropagation()}
-            className="max-h-[88vh] w-full max-w-xl overflow-y-auto rounded-t-[28px] bg-white p-5 pb-8 shadow-soft"
+            className="max-h-[88vh] w-full max-w-xl overflow-y-auto rounded-t-[28px] bg-white px-5 pt-5 safe-bottom-sheet shadow-soft"
           >
             <div className="mb-4 flex items-center justify-between gap-3">
               <h2 id="performance-title" className="font-display text-xl font-extrabold text-ink">

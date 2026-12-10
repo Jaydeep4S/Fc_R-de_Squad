@@ -3,6 +3,7 @@ import { Link, Navigate, useSearchParams } from "react-router-dom";
 import confetti from "canvas-confetti";
 import { api, getAdminToken } from "../api.js";
 import { getMyRiderId, setMyRiderId } from "../lib/myRider.js";
+import { isNativeApp } from "../lib/platform.js";
 import Hero from "../components/Hero.jsx";
 
 const BLOOD_GROUPS = ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"];
@@ -82,7 +83,9 @@ export default function Register() {
     }
   }
 
-  if (alreadyRegistered) return <Navigate to="/rides" replace />;
+  // Already registered on this phone: the app opens straight on the tracker
+  // (like a ride app's record screen); the website shows the login page.
+  if (alreadyRegistered) return <Navigate to={isNativeApp() ? `/rides/${getMyRiderId()}` : "/rides"} replace />;
 
   if (result) {
     return (

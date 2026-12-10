@@ -3,7 +3,16 @@ import { api } from "../api.js";
 import RideMap from "./RideMap.jsx";
 import StatBlock from "./StatBlock.jsx";
 import Splits from "./Splits.jsx";
-import { formatDuration } from "../lib/rideMath.js";
+import { formatDuration, haversineKm, isEstimatedPoint } from "../lib/rideMath.js";
+
+// Kilometres of `path` filled in along the road where GPS was lost.
+function filledKm(path) {
+  let km = 0;
+  for (let i = 1; i < path.length; i++) {
+    if (isEstimatedPoint(path[i]) || isEstimatedPoint(path[i - 1])) km += haversineKm(path[i - 1], path[i]);
+  }
+  return km;
+}
 
 function RideRow({ ride }) {
   const [open, setOpen] = useState(false);
@@ -69,6 +78,12 @@ function RideRow({ ride }) {
           )}
           {loading && <p className="text-center text-sm text-muted">Loading route…</p>}
           {!loading && path && <RideMap points={path} height={220} />}
+          {!loading && path && path.some(isEstimatedPoint) && (
+            <p className="mt-2 text-center text-xs text-muted">
+              ┈ Dotted line: the phone lost GPS there (screen off), so {filledKm(path).toFixed(2)} km were filled in
+              along the road.
+            </p>
+          )}
           <div className="mt-3 grid grid-cols-3 gap-2">
             <StatBlock label="Distance" value={ride.distanceKm.toFixed(2)} unit="km" />
             <StatBlock label="Avg Speed" value={ride.avgSpeedKmh.toFixed(1)} unit="km/h" />

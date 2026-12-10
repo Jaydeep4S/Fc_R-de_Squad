@@ -118,3 +118,23 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .sos-pin { animation: none; }
 }
+
+/* Phones' status bar, notch and gesture bar: the page fills the whole screen
+   (viewport-fit=cover, and the Android/iOS app draws edge to edge), so bars
+   that sit at the top or bottom keep clear of them. 0 in a normal browser. */
+.safe-top-pad {
+  padding-top: calc(1rem + env(safe-area-inset-top, 0px));
+}
+.safe-top-banner {
+  padding-top: calc(0.75rem + env(safe-area-inset-top, 0px));
+}
+.safe-bottom-bar {
+  bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px));
+}
+.safe-bottom-sheet {
+  padding-bottom: calc(2rem + env(safe-area-inset-bottom, 0px));
+}
+body {
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+}

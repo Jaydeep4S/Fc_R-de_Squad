@@ -125,7 +125,7 @@ export default function AlertCenter() {
   if (alerts.length === 0) return null;
 
   return (
-    <div className="fixed inset-x-0 top-0 z-50 space-y-2 p-3">
+    <div className="safe-top-banner fixed inset-x-0 top-0 z-50 space-y-2 px-3 pb-3">
       {alerts.map((a) => {
         const muted = silenced.has(a.id);
         return (
