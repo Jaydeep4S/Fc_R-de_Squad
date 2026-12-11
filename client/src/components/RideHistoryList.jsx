@@ -3,6 +3,7 @@ import { api } from "../api.js";
 import RideMap from "./RideMap.jsx";
 import StatBlock from "./StatBlock.jsx";
 import Splits from "./Splits.jsx";
+import RideReactions from "./RideReactions.jsx";
 import { formatDuration, haversineKm, isEstimatedPoint } from "../lib/rideMath.js";
 
 // Kilometres of `path` filled in along the road where GPS was lost.
@@ -14,7 +15,7 @@ function filledKm(path) {
   return km;
 }
 
-function RideRow({ ride }) {
+function RideRow({ ride, riderId }) {
   const [open, setOpen] = useState(false);
   const [path, setPath] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -69,6 +70,11 @@ function RideRow({ ride }) {
           <span className="text-muted">{open ? "▲" : "▼"}</span>
         </div>
       </button>
+      {ride.reactions?.length > 0 && (
+        <div className="px-4 pb-4">
+          <RideReactions rideId={ride.id} ownerId={riderId} reactions={ride.reactions} myId={riderId} />
+        </div>
+      )}
       {open && (
         <div className="border-t border-surface p-4">
           {ride.flagged && (
@@ -100,7 +106,7 @@ function RideRow({ ride }) {
   );
 }
 
-export default function RideHistoryList({ rides, emptyMessage = "No practice rides logged yet." }) {
+export default function RideHistoryList({ rides, riderId = null, emptyMessage = "No practice rides logged yet." }) {
   if (rides.length === 0) {
     return (
       <div className="card p-6 text-center text-sm text-muted">{emptyMessage}</div>
@@ -110,7 +116,7 @@ export default function RideHistoryList({ rides, emptyMessage = "No practice rid
   return (
     <div className="space-y-3">
       {rides.map((ride) => (
-        <RideRow key={ride.id} ride={ride} />
+        <RideRow key={ride.id} ride={ride} riderId={riderId} />
       ))}
     </div>
   );

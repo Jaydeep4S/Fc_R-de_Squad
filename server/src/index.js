@@ -11,6 +11,8 @@ import locationsRouter from "./routes/locations.js";
 import alertsRouter from "./routes/alerts.js";
 import destinationRouter from "./routes/destination.js";
 import settingsRouter from "./routes/settings.js";
+import placesRouter from "./routes/places.js";
+import { adminViewersRouter, watchRouter } from "./routes/viewers.js";
 
 const requiredEnv = ["SUPABASE_URL", "ADMIN_USERNAME", "ADMIN_PASSWORD", "JWT_SECRET"];
 for (const key of requiredEnv) {
@@ -35,12 +37,15 @@ app.use(express.json({ limit: "2mb" }));
 
 app.get("/api/health", (_req, res) => res.json({ ok: true }));
 app.use("/api/riders", ridersRouter);
+app.use("/api/admin/viewers", adminViewersRouter);
 app.use("/api/admin", adminRouter);
 app.use("/api/rides", ridesRouter);
 app.use("/api/locations", locationsRouter);
 app.use("/api/alerts", alertsRouter);
 app.use("/api/destination", destinationRouter);
 app.use("/api/settings", settingsRouter);
+app.use("/api/places", placesRouter);
+app.use("/api/watch", watchRouter);
 
 // In production, serve the built React app (client/dist) from this same server
 // so the client's relative "/api" calls hit this API with no extra config.

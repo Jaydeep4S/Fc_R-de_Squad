@@ -3,34 +3,22 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { initials } from "./Avatar.jsx";
 import { addDestinationPin, addSosPin, escapeHtml } from "../lib/mapPins.js";
-import { formatRelativeTime } from "../lib/rideMath.js";
-
-const FIVE_MIN = 5 * 60 * 1000;
-const THIRTY_MIN = 30 * 60 * 1000;
-
-// Green: riding now. Amber: riding, but no GPS for 5+ minutes.
-// Grey: not riding; the pin is their last known spot.
-export function riderStatus(r) {
-  const age = Date.now() - new Date(r.recordedAt).getTime();
-  if (!r.fromLastRide && age < FIVE_MIN) return { color: "#10b981", label: "Riding now" };
-  if (!r.fromLastRide && age < THIRTY_MIN) return { color: "#f59e0b", label: `No GPS for ${Math.round(age / 60000)} min` };
-  return { color: "#94a3b8", label: `Not riding · last seen ${formatRelativeTime(r.recordedAt)}` };
-}
+import { riderStatus } from "../lib/squadStatus.js";
 
 // Shown under a map: what the pin colours mean.
 export function RiderLegend() {
   return (
     <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] font-bold text-muted">
       <span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-full bg-emerald-500" /> Riding now</span>
-      <span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-full bg-amber-500" /> No GPS 5+ min</span>
-      <span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-full bg-slate-400" /> Not riding (last known spot)</span>
+      <span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-full bg-amber-500" /> No internet (last known spot)</span>
+      <span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-full bg-slate-400" /> Not riding (last seen)</span>
     </div>
   );
 }
 
 // A round pin showing the rider's initials, coloured by how fresh their
 // location is. The selected rider (or "you" on a rider's own map) is larger.
-function riderIcon(r, color, isSelected) {
+export function riderIcon(r, color, isSelected) {
   const size = isSelected ? 38 : 30;
   return L.divIcon({
     className: "",

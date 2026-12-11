@@ -41,7 +41,7 @@ return {
             // when offline (rider status, ride history, the board, etc.).
             // Writes (POST/PATCH) are never cached here — the app's own
             // localStorage queue in TrackRide.jsx handles those.
-            urlPattern: ({ url, request }) => url.pathname.startsWith("/api/") && request.method === "GET",
+            urlPattern: ({ url, request }) => url.pathname.startsWith("/api/") && !url.pathname.endsWith("/squad-live") && !url.pathname.startsWith("/api/watch/") && request.method === "GET",
             handler: "NetworkFirst",
             options: {
               cacheName: "api-get-cache",

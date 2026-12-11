@@ -6,6 +6,7 @@ import { getRow, insertRow, readPages, run, supabase } from "../db.js";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { rateLimit } from "../middleware/rateLimit.js";
 import { photosDir, photoUpload, riderWithMobile, validateRiderInput, MOBILE_RE } from "../lib/riderShared.js";
+import { namedReactionsFor } from "../lib/reactions.js";
 import { logAudit, riderActor, riderLabel } from "../lib/audit.js";
 import { liveSnapshot, publicLiveRow } from "../lib/liveSquad.js";
 import { performanceFor } from "../lib/performance.js";
@@ -200,8 +201,9 @@ router.get("/:id/rides", asyncHandler(async (req, res) => {
     supabase.from("rides").select("*").eq("riderId", req.params.id)
       .order("startedAt", { ascending: false }).order("id").range(from, to)
   );
+  const reactions = await namedReactionsFor(rows.map((r) => r.id));
   res.json(rows.map(({ id, distanceKm, durationSeconds, avgSpeedKmh, startedAt, endedAt }) => ({
-    id, distanceKm, durationSeconds, avgSpeedKmh, startedAt, endedAt,
+    id, distanceKm, durationSeconds, avgSpeedKmh, startedAt, endedAt, reactions: reactions.get(id) || [],
   })));
 }));
 

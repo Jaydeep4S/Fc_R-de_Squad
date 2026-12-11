@@ -12,6 +12,7 @@ import {
 } from "../lib/adminRoles.js";
 import { photosDir, photoUpload, riderWithMobile, validateRiderInput } from "../lib/riderShared.js";
 import { logAudit, adminActor, riderLabel } from "../lib/audit.js";
+import { CLEARED_BY } from "../lib/cheatDetection.js";
 import { liveSnapshot, publicLiveRow } from "../lib/liveSquad.js";
 
 const router = express.Router();
@@ -391,6 +392,21 @@ router.get("/live/:riderId/trail", requireAdmin, asyncHandler(async (req, res) =
       .order("recordedAt").order("id").range(from, to)
   );
   res.json({ riderId: rider.id, name: rider.name, points: locations.map((location) => [location.lat, location.lng]) });
+}));
+
+// An admin has looked at a flagged ride and it's fine: it counts again, and a
+// later re-check leaves it alone.
+router.post("/rides/:id/clear-flag", requireAdmin, asyncHandler(async (req, res) => {
+  const ride = await run(supabase.from("rides").select("id, riderId, distanceKm, flagged").eq("id", req.params.id).maybeSingle());
+  if (!ride) return res.status(404).json({ error: "Ride not found." });
+  await updateRow("rides", ride.id, { flagged: false, flagReason: `${CLEARED_BY}${req.admin.name}` });
+  void logAudit({
+    riderId: ride.riderId,
+    ...adminActor(req),
+    action: "flag_cleared",
+    details: `Counted a flagged ride of ${Number(ride.distanceKm).toFixed(2)} km`,
+  });
+  res.json({ ok: true });
 }));
 
 router.get("/flagged-rides", requireAdmin, asyncHandler(async (_req, res) => {

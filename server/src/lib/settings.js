@@ -1,14 +1,17 @@
 import { run, supabase } from "../db.js";
 
 // Ride rules the admin can change: the speed above which a ride is flagged,
-// and the lap distance riders see their splits in. Stored in the existing
+// the lap distance riders see their splits in, and how often (in km) the
+// tracker announces the distance out loud (0 = never). Stored in the existing
 // `counters` table (whole numbers only), as tenths, so 27.5 km/h is 275.
-export const DEFAULT_SETTINGS = { flagSpeedKmh: 25, lapKm: 5 };
+export const DEFAULT_SETTINGS = { flagSpeedKmh: 25, lapKm: 5, announceKm: 5 };
 export const LIMITS = {
   flagSpeedKmh: { min: 5, max: 100 },
   lapKm: { min: 1, max: 100 },
+  announceKm: { min: 0, max: 100 },
 };
-const KEYS = { flagSpeedKmh: "setting_flag_speed_kmh_x10", lapKm: "setting_lap_km_x10" };
+const KEYS = { flagSpeedKmh: "setting_flag_speed_kmh_x10", lapKm: "setting_lap_km_x10", announceKm: "setting_announce_km_x10" };
+const LABELS = { flagSpeedKmh: "Flag speed", lapKm: "Lap distance", announceKm: "Announcement distance" };
 const CACHE_MS = 15000;
 
 let cache = null; // { at, value }
@@ -29,7 +32,7 @@ export async function getSettings() {
 export function parseSetting(field, raw) {
   const n = Math.round(Number(raw) * 10) / 10;
   const { min, max } = LIMITS[field];
-  const label = field === "flagSpeedKmh" ? "Flag speed" : "Lap distance";
+  const label = LABELS[field];
   const unit = field === "flagSpeedKmh" ? "km/h" : "km";
   if (!Number.isFinite(n) || n < min || n > max) return { error: `${label} must be between ${min} and ${max} ${unit}.` };
   return { value: n };

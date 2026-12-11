@@ -1,5 +1,5 @@
 import { haversineKm } from "./geo.js";
-import { AUTO_PAUSE_SECONDS, GAP_MOVING_KMH, isBreakPoint, movingSeconds, pathKm } from "./rideMath.js";
+import { AUTO_PAUSE_SECONDS, GAP_MOVING_KMH, isBreakPoint, isEstimatedPoint, movingSeconds, pathKm } from "./rideMath.js";
 
 // When a phone's screen goes off, the browser stops getting GPS fixes, and the
 // ride jumps in a straight line from where the screen went off to where it came
@@ -15,7 +15,11 @@ const ROUTING_URL = (process.env.ROUTING_URL || "https://router.project-osrm.org
 const ROUTING_PROFILE = process.env.ROUTING_PROFILE || "driving";
 const ROUTING_TIMEOUT_MS = 8000;
 const MIN_GAP_KM = 0.2; // shorter jumps are close enough to the road already
-const MAX_DETOUR = 3; // a road route this many times the straight line is probably the wrong road
+// A road route much longer than the straight line, or one the rider could only
+// have covered at motorbike speed, is the wrong road (the routing service
+// follows one-way streets and U-turns that a bicycle doesn't have to).
+const MAX_DETOUR = 2;
+const MAX_FILL_KMH = 30;
 const STEP_KM = 0.1; // filled-in points at most this far apart
 
 export const routingEnabled = () => ROUTING_URL.toLowerCase() !== "off";
@@ -66,6 +70,31 @@ function fillPoints(a, b, line) {
   return points.slice(1, -1).map(({ p, km: at }) => [p[0], p[1], Math.round(startMs + (rideMs * at) / km), 0]);
 }
 
+function isUnlikely(roadKm, a, b) {
+  const straightKm = haversineKm(a, b);
+  const hours = (b[2] - a[2]) / 3600000;
+  if (roadKm > straightKm * MAX_DETOUR + 0.2) return true;
+  return roadKm / hours > MAX_FILL_KMH && straightKm / hours <= MAX_FILL_KMH;
+}
+
+// `path` without the filled-in stretches that `isUnlikely` would reject now
+// (rides saved before that rule may have them).
+export function dropUnlikelyFills(path) {
+  const out = [];
+  let fill = [];
+  for (const p of path) {
+    if (isEstimatedPoint(p)) {
+      fill.push(p);
+      continue;
+    }
+    const a = out[out.length - 1];
+    if (fill.length && a && !isUnlikely(pathKm([a, ...fill, p]), a, p)) out.push(...fill);
+    fill = [];
+    out.push(p);
+  }
+  return out;
+}
+
 function gapsIn(path) {
   const gaps = [];
   for (let i = 1; i < path.length; i++) {
@@ -105,7 +134,7 @@ export async function fillGpsGaps(path) {
       continue;
     }
     const { km } = resample(line);
-    if (km > haversineKm(a, b) * MAX_DETOUR + 0.5) continue; // keep the straight line
+    if (isUnlikely(km, a, b)) continue; // keep the straight line
     fills.set(i, fillPoints(a, b, line));
   }
 

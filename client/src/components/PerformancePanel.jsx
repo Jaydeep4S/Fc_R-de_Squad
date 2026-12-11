@@ -220,6 +220,20 @@ export default function PerformancePanel() {
             </>
           )}
 
+          {section.flagged?.length > 0 && (
+            <div className="mt-4 rounded-2xl bg-red-50 p-3">
+              <p className="text-xs font-bold text-red-600">🚩 Flagged rides, not counted until an admin checks them</p>
+              {section.flagged.map((r) => (
+                <p key={r.riderId} className="mt-1 flex justify-between gap-2 text-sm text-ink">
+                  <span className="truncate font-bold">{r.name}</span>
+                  <span className="flex-shrink-0 text-muted">
+                    {r.rides} ride{r.rides === 1 ? "" : "s"} · {r.km.toFixed(1)} km
+                  </span>
+                </p>
+              ))}
+            </div>
+          )}
+
           <p className="mt-3 text-center text-[11px] text-muted">Flagged rides ({flagSpeedKmh} km/h or faster) don't count.</p>
         </div>
       )}

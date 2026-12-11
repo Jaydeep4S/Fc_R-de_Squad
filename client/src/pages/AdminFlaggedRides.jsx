@@ -29,6 +29,17 @@ export default function AdminFlaggedRides() {
       .finally(() => setLoading(false));
   }, [navigate]);
 
+  async function clearFlag(ride) {
+    if (!window.confirm(`Count ${ride.riderName}'s ${ride.distanceKm.toFixed(2)} km ride in the rankings?`)) return;
+    setError("");
+    try {
+      await api.adminClearFlag(ride.rideId);
+      setRides((cur) => cur.filter((r) => r.rideId !== ride.rideId));
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
   return (
     <div className="mx-auto max-w-3xl px-4 py-6">
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
@@ -60,11 +71,8 @@ export default function AdminFlaggedRides() {
       ) : (
         <div className="space-y-3">
           {rides.map((r) => (
-            <Link
-              key={r.rideId}
-              to={`/admin/riders/${r.riderId}`}
-              className="card block p-4 ring-2 ring-red-400 transition hover:bg-red-50/50"
-            >
+            <div key={r.rideId} className="card p-4 ring-2 ring-red-400">
+            <Link to={`/admin/riders/${r.riderId}`} className="block">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <p className="font-display text-base font-bold text-ink">
@@ -90,6 +98,10 @@ export default function AdminFlaggedRides() {
                 🚩 {r.flagReason}
               </p>
             </Link>
+            <button type="button" onClick={() => clearFlag(r)} className="pill mt-3 bg-emerald-100 px-3 py-2 text-emerald-700">
+              ✅ It's fine, count this ride
+            </button>
+            </div>
           ))}
         </div>
       )}

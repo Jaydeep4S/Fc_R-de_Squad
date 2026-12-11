@@ -5,6 +5,7 @@ import { storeSettings, useSettings } from "../lib/useSettings.js";
 
 const SPEED_PRESETS = [20, 25, 30, 35];
 const LAP_PRESETS = [5, 10, 15, 20];
+const ANNOUNCE_PRESETS = [0, 1, 2, 5, 10];
 
 function RuleField({ id, label, hint, unit, value, onChange, presets, min, max }) {
   return (
@@ -51,6 +52,7 @@ export default function AdminRideRules() {
   const current = useSettings();
   const [speed, setSpeed] = useState(String(current.flagSpeedKmh));
   const [lap, setLap] = useState(String(current.lapKm));
+  const [announce, setAnnounce] = useState(String(current.announceKm));
   // null = follow the default: re-check when the speed changes.
   const [recheckChoice, setRecheck] = useState(null);
   const [touched, setTouched] = useState(false);
@@ -67,6 +69,7 @@ export default function AdminRideRules() {
     if (touched) return;
     setSpeed(String(current.flagSpeedKmh));
     setLap(String(current.lapKm));
+    setAnnounce(String(current.announceKm));
   }, [current, touched]);
 
   const speedChanged = Number(speed) !== current.flagSpeedKmh;
@@ -81,6 +84,7 @@ export default function AdminRideRules() {
       const data = await api.adminSaveSettings({
         flagSpeedKmh: Number(speed),
         lapKm: Number(lap),
+        announceKm: Number(announce),
         recheck,
       });
       storeSettings(data.settings);
@@ -159,6 +163,18 @@ export default function AdminRideRules() {
             max={100}
           />
         </div>
+
+        <RuleField
+          id="announce-km"
+          label="🔊 Announce progress every"
+          hint="While riding, riders hear the place they've crossed and the km they've completed. 0 turns it off."
+          unit="km"
+          value={announce}
+          onChange={edit(setAnnounce)}
+          presets={ANNOUNCE_PRESETS}
+          min={0}
+          max={100}
+        />
 
         {error && <p className="rounded-2xl bg-red-100 p-3 text-sm font-bold text-red-600">{error}</p>}
         {result && (

@@ -1,18 +1,17 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { api } from "../api.js";
 import Avatar from "./Avatar.jsx";
 import LiveMap, { RiderLegend } from "./LiveMap.jsx";
 import { formatDuration, formatRelativeTime } from "../lib/rideMath.js";
-
-const POLL_MS = 20000;
-const FIVE_MIN = 5 * 60 * 1000;
+import { isRiding, riderStatus, squadState } from "../lib/squadStatus.js";
 
 function directionsUrl(r) {
   return `https://www.google.com/maps/dir/?api=1&destination=${r.lat},${r.lng}`;
 }
 
 function RiderRow({ r, rank, isMe, selected, onSelect, onCall, calling }) {
-  const live = r.recordedAt && !r.fromLastRide && Date.now() - new Date(r.recordedAt).getTime() < FIVE_MIN;
+  const state = squadState(r);
+  const riding = isRiding(r);
   return (
     <div
       className={`flex items-center gap-2 rounded-2xl p-2.5 transition ${
@@ -32,7 +31,7 @@ function RiderRow({ r, rank, isMe, selected, onSelect, onCall, calling }) {
               {r.name}
               {isMe && <span className="ml-1 text-xs font-extrabold text-primary">(you)</span>}
             </span>
-            {r.onRoad && (
+            {riding && (
               <span className="flex-shrink-0 font-display text-sm font-extrabold text-primary">
                 {r.rideKm.toFixed(1)} km
               </span>
@@ -41,12 +40,14 @@ function RiderRow({ r, rank, isMe, selected, onSelect, onCall, calling }) {
           <span className="flex items-center gap-1.5 whitespace-nowrap text-xs text-muted">
             <span
               className={`h-2 w-2 flex-shrink-0 rounded-full ${
-                live ? "bg-emerald-500" : r.onRoad ? "bg-amber-500" : "bg-slate-400"
+                riderStatus(r).dot
               }`}
             />
             <span className="truncate">
               {r.bibNumber ? `#${r.bibNumber} · ` : ""}
-              {r.onRoad
+              {state === "lost"
+                ? `No internet · seen ${formatRelativeTime(r.recordedAt)}`
+                : riding
                 ? `${formatDuration(r.rideSeconds)} · ${r.rideAvgKmh.toFixed(1)} km/h`
                 : r.recordedAt
                   ? `${r.fromLastRide ? "last ride ended" : "seen"} ${formatRelativeTime(r.recordedAt)}`
@@ -86,31 +87,12 @@ function RiderRow({ r, rank, isMe, selected, onSelect, onCall, calling }) {
 
 // Every approved rider's position and the distance of their current ride,
 // ranked furthest first, so the squad can find and help each other.
-export default function SquadLive({ riderId, destination = null, sosSpots = [] }) {
-  const [rows, setRows] = useState(null);
+export default function SquadLive({ riderId, squad, destination = null, sosSpots = [] }) {
+  const { rows, offline, updatedAt } = squad;
   const [error, setError] = useState("");
   const [selectedId, setSelectedId] = useState(riderId);
   const [callingId, setCallingId] = useState(null);
   const [showOthers, setShowOthers] = useState(false);
-
-  useEffect(() => {
-    let alive = true;
-    const load = () =>
-      api
-        .getSquadLive(riderId)
-        .then((data) => {
-          if (!alive) return;
-          setRows(data);
-          setError("");
-        })
-        .catch((err) => alive && !(err instanceof TypeError) && setError(err.message));
-    load();
-    const interval = setInterval(load, POLL_MS);
-    return () => {
-      alive = false;
-      clearInterval(interval);
-    };
-  }, [riderId]);
 
   const select = useCallback((id) => setSelectedId(id), []);
 
@@ -127,12 +109,12 @@ export default function SquadLive({ riderId, destination = null, sosSpots = [] }
     }
   }
 
-  if (rows === null) {
-    return error ? <p className="text-center text-sm text-muted">{error}</p> : null;
+  if (!rows) {
+    return squad.error ? <p className="text-center text-sm text-muted">{squad.error}</p> : null;
   }
 
-  const onRoad = rows.filter((r) => r.onRoad);
-  const others = rows.filter((r) => !r.onRoad); // last known spot, or no location yet
+  const onRoad = rows.filter(isRiding);
+  const others = rows.filter((r) => !isRiding(r)); // last known spot, or no location yet
   const located = rows.filter((r) => r.lat != null);
 
   return (
@@ -140,7 +122,7 @@ export default function SquadLive({ riderId, destination = null, sosSpots = [] }
       <div className="mb-3 flex items-baseline justify-between gap-2">
         <p className="font-display text-base font-extrabold text-ink">🛰️ Squad live</p>
         <p className="text-xs text-muted">
-          {onRoad.length} riding · {others.length} not riding · updates every 20s
+          {onRoad.length} riding · {others.length} not riding · {offline ? `no internet, from ${formatRelativeTime(updatedAt)}` : "updates every 15s"}
         </p>
       </div>
 

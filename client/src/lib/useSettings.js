@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { api } from "../api.js";
 
-// Ride rules set by the admin: the flag speed and the lap distance. The last
+// Ride rules set by the admin: the flag speed, the lap distance, and how
+// often the tracker announces progress (km; 0 = never). The last
 // known values are kept on the phone, so the tracker still knows them offline.
-export const DEFAULT_SETTINGS = { flagSpeedKmh: 25, lapKm: 5 };
+export const DEFAULT_SETTINGS = { flagSpeedKmh: 25, lapKm: 5, announceKm: 5 };
 const KEY = "fc_settings";
 const listeners = new Set();
 let request = null;
@@ -11,7 +12,7 @@ let request = null;
 export function getCachedSettings() {
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) || "null");
-    if (saved && saved.flagSpeedKmh > 0 && saved.lapKm > 0) return saved;
+    if (saved && saved.flagSpeedKmh > 0 && saved.lapKm > 0) return { ...DEFAULT_SETTINGS, ...saved };
   } catch {
     // ignore bad or missing storage
   }
@@ -36,7 +37,7 @@ export function useSettings() {
       request = api
         .getSettings()
         .then((s) => {
-          if (s && s.flagSpeedKmh > 0 && s.lapKm > 0) storeSettings({ flagSpeedKmh: s.flagSpeedKmh, lapKm: s.lapKm });
+          if (s && s.flagSpeedKmh > 0 && s.lapKm > 0) storeSettings({ ...DEFAULT_SETTINGS, ...s });
         })
         .catch(() => {}) // offline: keep the cached values
         .finally(() => setTimeout(() => (request = null), 60000));

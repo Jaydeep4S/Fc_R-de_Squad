@@ -3,9 +3,9 @@ import { readPages, run, supabase } from "../db.js";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { requireAdmin } from "../middleware/auth.js";
 import { logAudit, adminActor } from "../lib/audit.js";
-import { detectSuspiciousSpeed } from "../lib/cheatDetection.js";
+import { CLEARED_BY, detectSuspiciousSpeed } from "../lib/cheatDetection.js";
 import { getSettings, parseSetting, saveSettings } from "../lib/settings.js";
-import { hasGpsGaps, measureRide } from "../lib/gapFill.js";
+import { dropUnlikelyFills, hasGpsGaps, measureRide } from "../lib/gapFill.js";
 
 // Ride rules: flag speed and lap distance. Everyone can read them (the
 // tracker needs the lap); only admins can change them.
@@ -41,13 +41,15 @@ async function recheckRides(limitKmh) {
       continue;
     }
     const update = {};
+    const savedLength = path.length;
     let avgSpeedKmh = Number(ride.avgSpeedKmh) || 0;
-    if (hasGpsGaps(path)) {
+    path = dropUnlikelyFills(path);
+    if (path.length !== savedLength || hasGpsGaps(path)) {
       const measured = await measureRide(path, ride.startedAt, ride.endedAt);
       gapsFilled += measured.filledGaps;
       gapsFailed += measured.failedGaps;
       const changed =
-        measured.path.length !== path.length ||
+        measured.path.length !== savedLength ||
         Math.abs(measured.distanceKm - Number(ride.distanceKm)) > 0.001 ||
         measured.durationSeconds !== ride.durationSeconds;
       if (changed) {
@@ -63,7 +65,8 @@ async function recheckRides(limitKmh) {
       avgSpeedKmh = measured.avgSpeedKmh;
     }
     const { flagged, reason } = detectSuspiciousSpeed(path, limitKmh, avgSpeedKmh);
-    if (flagged !== !!ride.flagged || reason !== ride.flagReason) {
+    const judged = !ride.flagged && ride.flagReason?.startsWith(CLEARED_BY); // an admin has judged it
+    if (!judged && (flagged !== !!ride.flagged || reason !== ride.flagReason)) {
       if (flagged && !ride.flagged) nowFlagged += 1;
       if (!flagged && ride.flagged) cleared += 1;
       Object.assign(update, { flagged, flagReason: reason });
@@ -82,7 +85,7 @@ router.put("/", requireAdmin, asyncHandler(async (req, res) => {
   const body = req.body || {};
   const before = await getSettings();
   const changes = {};
-  for (const field of ["flagSpeedKmh", "lapKm"]) {
+  for (const field of ["flagSpeedKmh", "lapKm", "announceKm"]) {
     if (body[field] === undefined || body[field] === null || body[field] === "") continue;
     const { value, error } = parseSetting(field, body[field]);
     if (error) return res.status(400).json({ error });
@@ -95,6 +98,7 @@ router.put("/", requireAdmin, asyncHandler(async (req, res) => {
   const parts = [];
   if (changes.flagSpeedKmh !== undefined) parts.push(`flag speed ${before.flagSpeedKmh} → ${changes.flagSpeedKmh} km/h`);
   if (changes.lapKm !== undefined) parts.push(`lap ${before.lapKm} → ${changes.lapKm} km`);
+  if (changes.announceKm !== undefined) parts.push(`announce every ${before.announceKm} → ${changes.announceKm} km`);
   if (recheck) {
     parts.push(
       `re-checked ${recheck.checked} rides: ${recheck.nowFlagged} newly flagged, ${recheck.cleared} cleared, ` +

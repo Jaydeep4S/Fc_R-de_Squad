@@ -58,3 +58,18 @@ export function stopSiren() {
     gain = null;
   }
 }
+
+// Three short beeps, for something to notice that isn't an emergency.
+export function chime() {
+  if (!isAudioRunning()) return;
+  for (let i = 0; i < 3; i++) {
+    const at = ctx.currentTime + i * 0.3;
+    const beep = ctx.createOscillator();
+    const volume = ctx.createGain();
+    beep.frequency.value = 880;
+    volume.gain.value = 0.15;
+    beep.connect(volume).connect(ctx.destination);
+    beep.start(at);
+    beep.stop(at + 0.15);
+  }
+}

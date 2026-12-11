@@ -4,7 +4,7 @@ const BASE = `${apiOrigin}/api`;
 
 async function handle(res) {
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || "Something went wrong.");
+  if (!res.ok) throw Object.assign(new Error(data.error || "Something went wrong."), { status: res.status });
   return data;
 }
 
@@ -89,11 +89,11 @@ export const api = {
 
   // Change the flag speed and/or lap distance. `recheck` re-applies the flag
   // speed to every saved ride.
-  async adminSaveSettings({ flagSpeedKmh, lapKm, recheck }) {
+  async adminSaveSettings({ flagSpeedKmh, lapKm, announceKm, recheck }) {
     const res = await fetch(`${BASE}/settings`, {
       method: "PUT",
       headers: { ...authHeaders(), "Content-Type": "application/json" },
-      body: JSON.stringify({ flagSpeedKmh, lapKm, recheck }),
+      body: JSON.stringify({ flagSpeedKmh, lapKm, announceKm, recheck }),
     });
     return handle(res);
   },
@@ -190,6 +190,61 @@ export const api = {
   async adminGetRiderRides(riderId) {
     const res = await fetch(`${BASE}/admin/riders/${riderId}/rides`, { headers: authHeaders() });
     return handle(res);
+  },
+
+  async adminClearFlag(rideId) {
+    const res = await fetch(`${BASE}/admin/rides/${rideId}/clear-flag`, { method: "POST", headers: authHeaders() });
+    return handle(res);
+  },
+
+  // Viewers: people who may only watch riders on a map.
+  async adminListViewers() {
+    const res = await fetch(`${BASE}/admin/viewers`, { headers: authHeaders() });
+    return handle(res);
+  },
+
+  async adminAddViewer(name, riderId) {
+    const res = await fetch(`${BASE}/admin/viewers`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...authHeaders() },
+      body: JSON.stringify({ name, riderId }),
+    });
+    return handle(res);
+  },
+
+  async adminRemoveViewer(id) {
+    const res = await fetch(`${BASE}/admin/viewers/${id}`, { method: "DELETE", headers: authHeaders() });
+    return handle(res);
+  },
+
+  async watch(code) {
+    const res = await fetch(`${BASE}/watch/${encodeURIComponent(code)}`);
+    return handle(res);
+  },
+
+  async getRideFeed() {
+    const res = await fetch(`${BASE}/rides/feed`);
+    return handle(res);
+  },
+
+  // Give (on) or take back a "kudos" or "like".
+  async reactToRide(rideId, riderId, kind, on) {
+    const res = await fetch(`${BASE}/rides/${rideId}/react`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ riderId, kind, on }),
+    });
+    return handle(res);
+  },
+
+  // The name of the area around a position, or null.
+  async placeName(lat, lng) {
+    const res = await fetch(`${BASE}/places/name`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ lat, lng }),
+    });
+    return (await handle(res)).name;
   },
 
   async adminGetFlaggedRides() {

@@ -10,7 +10,9 @@ const SLOW_NETWORK_MS = 6000; // use the saved copy rather than wait longer
 
 function isCachableGet(url, init) {
   const method = (init?.method || "GET").toUpperCase();
-  return method === "GET" && /\/api\//.test(url) && !/\/api\/admin\//.test(url);
+  return method === "GET" && /\/api\//.test(url) && !/\/api\/admin\//.test(url) &&
+    !/\/squad-live$/.test(url) && // keeps its own copy, marked as old
+    !/\/api\/watch\//.test(url);
 }
 
 function readCache(url) {
@@ -43,7 +45,14 @@ const cachedResponse = ({ status, body }) =>
   new Response(body, { status, headers: { "Content-Type": "application/json", "X-From-Phone-Cache": "1" } });
 
 export function installOfflineFetch() {
-  const networkFetch = window.fetch.bind(window);
+  const nativeFetch = window.fetch.bind(window);
+  // With no internet a browser's fetch fails with a TypeError, which is how
+  // the rest of the app tells "offline" from "the server said no". The app's
+  // own networking fails with other errors, so make them the same.
+  const networkFetch = (input, init) =>
+    nativeFetch(input, init).catch((err) => {
+      throw err instanceof TypeError ? err : new TypeError(err?.message || "Network request failed");
+    });
   window.fetch = async (input, init) => {
     const url = typeof input === "string" ? input : input?.url || String(input);
     if (!isCachableGet(url, init)) return networkFetch(input, init);

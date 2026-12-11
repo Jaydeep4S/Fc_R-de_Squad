@@ -8,6 +8,7 @@ const LINKS = [
   { to: "/", label: "Join", icon: "📝" },
   { to: "/board", label: "Board", icon: "🏁" },
   { to: "/rides", label: "My Rides", icon: "📍" },
+  { to: "/feed", label: "Squad Rides", icon: "👏" },
   { to: "/admin", label: "Admin", icon: "🔐" },
 ];
 

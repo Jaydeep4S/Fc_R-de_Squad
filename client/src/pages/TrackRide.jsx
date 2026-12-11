@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api, getAdminToken } from "../api.js";
 import Hero from "../components/Hero.jsx";
@@ -7,12 +7,18 @@ import StatBlock from "../components/StatBlock.jsx";
 import RideHistoryList from "../components/RideHistoryList.jsx";
 import DateRangeFilter from "../components/DateRangeFilter.jsx";
 import SquadLive from "../components/SquadLive.jsx";
+import { announceFinish, announceMilestone, isVoiceOn, milestonePassed, primeVoice, setVoiceOn } from "../lib/announce.js";
+import { useFullScreen } from "../lib/useFullScreen.js";
+import { useSettings } from "../lib/useSettings.js";
+import NearbyRiders from "../components/NearbyRiders.jsx";
 import Splits from "../components/Splits.jsx";
 import SosCard from "../components/SosCard.jsx";
 import DestinationCard from "../components/DestinationCard.jsx";
 import { useDestination } from "../lib/useDestination.js";
 import { useSosSpots } from "../lib/useSosSpots.js";
 import { useMyPosition } from "../lib/useMyPosition.js";
+import { useSquadLive } from "../lib/useSquadLive.js";
+import { squadState } from "../lib/squadStatus.js";
 import { useWakeLock } from "../lib/useWakeLock.js";
 import { watchRideLocation } from "../lib/rideGps.js";
 import { isNativeApp } from "../lib/platform.js";
@@ -38,7 +44,8 @@ import {
 import { getAdminRiderId, setMyRiderId } from "../lib/myRider.js";
 
 const MIN_ACCURACY_M = 50;
-const SYNC_INTERVAL_MS = 20000;
+const SYNC_INTERVAL_MS = 10000;
+const SEND_TIMEOUT_MS = 90000; // give up waiting for a send this slow
 const LOCATION_BATCH_SIZE = 200;
 const STALE_RIDE_MS = 24 * 60 * 60 * 1000; // don't silently resume a days-old abandoned ride
 const MESSAGES_POLL_MS = 60000;
@@ -52,6 +59,8 @@ const STILL_SPEED_MS = 0.5; // the phone's own speed reading below this = not mo
 // mates and admins can see the rider is still there.
 const STILL_PING_MS = 60000;
 const FIX_FOR_SOS_MS = 8000;
+// A position rougher than this can't say whether we've reached an SOS spot.
+const MAX_SOS_ACCURACY_M = 300;
 // A jump this far after a GPS gap is worth telling the rider about.
 const GPS_GAP_NOTICE_M = 200;
 
@@ -98,6 +107,16 @@ export default function TrackRide() {
   const [points, setPoints] = useState([]);
   const [distanceKm, setDistanceKm] = useState(0);
   const [now, setNow] = useState(Date.now());
+  // The ride GPS's newest position, however rough: { lat, lng, accuracy, at }.
+  const [rideFix, setRideFix] = useState(null);
+  const [mapFocus, setMapFocus] = useState(null);
+  const full = useFullScreen(tracking);
+  const { announceKm } = useSettings();
+  const announceKmRef = useRef(announceKm); // for the GPS callback
+  announceKmRef.current = announceKm;
+  const [milestone, setMilestone] = useState(""); // the latest announcement
+  const [voiceOn, setVoice] = useState(isVoiceOn);
+  const [hiddenStates, setHiddenStates] = useState([]); // kinds of rider hidden on the ride map
   const [geoError, setGeoError] = useState("");
   // In the app, a way to open its settings when location access is off.
   const [openGeoSettings, setOpenGeoSettings] = useState(null);
@@ -138,6 +157,9 @@ export default function TrackRide() {
   const pauseRef = useRef(null);
   const pendingLocationsRef = useRef([]);
   const pendingRidesRef = useRef([]);
+  const sendingLocationsRef = useRef(0); // when the send under way began, 0 if none
+  const sendingRideRef = useRef(0);
+  const lastFlushMsRef = useRef(0);
 
   // Activity log: only the rider's own visits, not an admin peeking at
   // someone else's tracker.
@@ -241,6 +263,12 @@ export default function TrackRide() {
   }, [tracking]);
 
   useEffect(() => {
+    if (!milestone) return undefined;
+    const timer = setTimeout(() => setMilestone(""), 15000);
+    return () => clearTimeout(timer);
+  }, [milestone]);
+
+  useEffect(() => {
     return () => {
       stopWatchRef.current?.();
     };
@@ -273,7 +301,38 @@ export default function TrackRide() {
     return movingSeconds(points, startTimeRef.current, nowMs);
   }
 
-  const myPosition = useMyPosition(points.length > 0 ? points[points.length - 1] : null);
+  // Until GPS finds us (a ride picked up again), where the route got to.
+  const lastPoint = tracking && points.length > 0 ? points[points.length - 1] : null;
+  const { fix: myFix, locate, denied: locationDenied, waiting: locating } = useMyPosition(
+    useMemo(
+      () => rideFix || (lastPoint && { lat: lastPoint[0], lng: lastPoint[1], accuracy: 0, at: lastPoint[2] }),
+      [rideFix, lastPoint]
+    ),
+    tracking
+  );
+  const myPosition = useMemo(() => myFix && [myFix.lat, myFix.lng], [myFix]);
+  const squad = useSquadLive(riderId, rider?.status === "approved");
+  const squadMates = useMemo(
+    () => (squad.rows || []).filter((r) => r.riderId !== riderId && r.lat != null),
+    [squad.rows, riderId]
+  );
+  const shownMates = useMemo(
+    () => squadMates.filter((r) => !hiddenStates.includes(squadState(r))),
+    [squadMates, hiddenStates]
+  );
+  const meOnMap = useMemo(() => myFix && { ...myFix, name: rider?.name }, [myFix, rider?.name]);
+  // While riding, our own pin is where this phone is, not what the server last heard.
+  const squadForMap = useMemo(() => {
+    if (!tracking || !rideFix || rideFix.accuracy > MIN_ACCURACY_M || !squad.rows) return squad;
+    return {
+      ...squad,
+      rows: squad.rows.map((r) =>
+        r.riderId === riderId
+          ? { ...r, lat: rideFix.lat, lng: rideFix.lng, recordedAt: new Date(rideFix.at).toISOString(), onRoad: true, fromLastRide: false }
+          : r
+      ),
+    };
+  }, [squad, tracking, rideFix, riderId]);
   const manuallyPaused = tracking && !!pause && !pause.resumedAt;
   // The app records with the screen off; a browser needs the screen kept on.
   const wakeLock = useWakeLock(tracking && !manuallyPaused && !isNativeApp());
@@ -303,39 +362,70 @@ export default function TrackRide() {
     updatePendingCounts();
   }
 
-  async function flushQueues() {
-    if (pendingLocationsRef.current.length > 0) {
-      const batch = pendingLocationsRef.current.slice(0, LOCATION_BATCH_SIZE);
-      try {
+  function flushQueues() {
+    lastFlushMsRef.current = Date.now();
+    flushLocations();
+    flushRides();
+  }
+
+  // Sends everything waiting, newest first: after a stretch without internet
+  // the squad sees where the rider is now straight away, and the road
+  // travelled meanwhile fills in behind it.
+  async function flushLocations() {
+    const startedAt = Date.now();
+    if (startedAt - sendingLocationsRef.current < SEND_TIMEOUT_MS) return;
+    sendingLocationsRef.current = startedAt;
+    try {
+      while (pendingLocationsRef.current.length > 0 && sendingLocationsRef.current === startedAt) {
+        const batch = pendingLocationsRef.current.slice(-LOCATION_BATCH_SIZE);
         await api.sendLocationPing(riderId, batch);
-        pendingLocationsRef.current = pendingLocationsRef.current.slice(batch.length);
+        const sent = new Set(batch); // more may have been added meanwhile
+        pendingLocationsRef.current = pendingLocationsRef.current.filter((p) => !sent.has(p));
         savePendingLocations(riderId, pendingLocationsRef.current);
         updatePendingCounts();
-      } catch {
-        // still offline — retried on the next tick
       }
+    } catch {
+      // still offline — retried on the next tick
+    } finally {
+      if (sendingLocationsRef.current === startedAt) sendingLocationsRef.current = 0;
     }
+  }
 
+  async function flushRides() {
+    const startedAt = Date.now();
+    if (startedAt - sendingRideRef.current < SEND_TIMEOUT_MS) return;
+    sendingRideRef.current = startedAt;
+    try {
+      await sendNextRide();
+    } finally {
+      if (sendingRideRef.current === startedAt) sendingRideRef.current = 0;
+    }
+  }
+
+  async function sendNextRide() {
     if (pendingRidesRef.current.length > 0) {
-      const [next, ...rest] = pendingRidesRef.current;
+      const [next] = pendingRidesRef.current;
+      // Another ride may be queued while this one is on its way.
+      const dropFromQueue = () => {
+        pendingRidesRef.current = pendingRidesRef.current.filter((r) => r !== next);
+        savePendingRides(riderId, pendingRidesRef.current);
+        updatePendingCounts();
+      };
       try {
         const saved = await api.saveRide(next);
-        pendingRidesRef.current = rest;
-        savePendingRides(riderId, rest);
-        updatePendingCounts();
+        dropFromQueue();
         setJustSaved({ ...next, ...saved });
         const refreshed = await api.getRiderRides(riderId);
         setRides(refreshed);
       } catch (err) {
-        if (err instanceof TypeError) {
-          // No signal reached at all — stays queued, retried next tick.
+        const rejected = err.status >= 400 && err.status < 500 && ![408, 429].includes(err.status);
+        if (!rejected) {
+          // No signal, or the server is waking up — stays queued, retried next tick.
         } else {
           // The server was reached and rejected this ride outright — retrying
           // forever won't fix that, so stop looping on it and say so clearly
           // instead of it just silently never showing up.
-          pendingRidesRef.current = rest;
-          savePendingRides(riderId, rest);
-          updatePendingCounts();
+          dropFromQueue();
           setSyncFailedRide({ ...next, reason: err.message });
         }
       }
@@ -377,6 +467,15 @@ export default function TrackRide() {
         setGeoError("");
         setOpenGeoSettings(null);
         const { latitude, longitude, accuracy, speed } = pos.coords;
+        const seenAt = pos.timestamp || Date.now();
+        setRideFix((cur) =>
+          // A rough position doesn't replace a recent good one.
+          accuracy > MIN_ACCURACY_M && cur && cur.accuracy < accuracy && seenAt - cur.at < 30000
+            ? cur
+            : { lat: latitude, lng: longitude, accuracy: accuracy || 0, at: seenAt }
+        );
+        // Phones slow timers down with the screen off, so GPS prompts syncing too.
+        if (Date.now() - lastFlushMsRef.current > SYNC_INTERVAL_MS) flushQueues();
         if (accuracy && accuracy > MIN_ACCURACY_M) {
           // Too imprecise to measure a ride with (typical of laptops, or
           // phones indoors). Say so instead of silently ignoring it.
@@ -434,7 +533,10 @@ export default function TrackRide() {
             // off (or the page in the background). The server fills the road in.
             setGpsGap({ minutes: Math.max(1, Math.round(gapMs / 60000)), km: movedM / 1000 });
           }
+          const beforeKm = distanceKmRef.current;
           distanceKmRef.current += movedM / 1000;
+          const passed = milestonePassed(beforeKm, distanceKmRef.current, announceKmRef.current);
+          if (passed) announceMilestone(passed, fix, setMilestone);
           setSpeedKmh(hasSpeed && gapMs <= AUTO_PAUSE_SECONDS * 1000 ? speed * 3.6 : sinceLastKmh);
         }
         addPoint(fix);
@@ -459,11 +561,14 @@ export default function TrackRide() {
     latestFixRef.current = null;
     setPoints([]);
     setSpeedKmh(0);
+    setRideFix(null);
     setWeakGpsM(null);
     setGpsGap(null);
     setPause(null);
     setDistanceKm(0);
     distanceKmRef.current = 0;
+    setMilestone("");
+    primeVoice();
     startTimeRef.current = Date.now();
     setNow(Date.now());
     setTracking(true);
@@ -512,6 +617,7 @@ export default function TrackRide() {
     }
     if (path.length < 2) path = [...path, [last[0], last[1], Math.max(Date.now(), last[2] + 1000)]];
 
+    announceFinish(rideKm);
     const avgSpeedKmh = rideKm / (durationSeconds / 3600);
     const payload = {
       riderId,
@@ -639,7 +745,7 @@ export default function TrackRide() {
               No signal right now — {pendingCounts.locations > 0 && `${pendingCounts.locations} location update(s)`}
               {pendingCounts.locations > 0 && pendingCounts.rides > 0 && " and "}
               {pendingCounts.rides > 0 && `${pendingCounts.rides} ride(s)`} waiting to sync. This
-              happens automatically once you're back in range.
+              happens automatically once you're back in range. Until then, the squad sees you at the last spot you had internet.
             </p>
           </div>
         )}
@@ -721,7 +827,7 @@ export default function TrackRide() {
           )}
         </div>
 
-        <SosNearby spots={sosSpots} position={myPosition} riderId={riderId} />
+        <SosNearby spots={sosSpots} position={myFix?.accuracy > MAX_SOS_ACCURACY_M ? null : myPosition} riderId={riderId} />
 
         {destination && (
           <div data-tour="tracker-destination">
@@ -730,7 +836,91 @@ export default function TrackRide() {
         )}
 
         <div data-tour="tracker-map" className="card p-5">
-          <RideMap points={points} live={tracking} height={240} destination={destination} sosSpots={sosSpots} />
+          <div
+            className={full.on ? "fixed inset-0 z-40 flex flex-col bg-white" : ""}
+            style={full.on ? { paddingTop: "env(safe-area-inset-top, 0px)", paddingBottom: "env(safe-area-inset-bottom, 0px)" } : undefined}
+          >
+          <div className={full.on ? "min-h-0 flex-1" : ""}>
+          <RideMap
+            points={points}
+            live={tracking}
+            height={full.on ? "100%" : 300}
+            onFullScreen={tracking && !full.on ? full.open : null}
+            destination={destination}
+            sosSpots={sosSpots}
+            me={meOnMap}
+            squad={shownMates}
+            focus={mapFocus}
+            onLocate={locate}
+          />
+          </div>
+          {full.on && (
+            <div className="p-3">
+              {milestone && <p className="mb-2 rounded-2xl bg-primary/10 p-2 text-center text-sm font-bold text-primary">🎉 {milestone}</p>}
+              <div className="grid grid-cols-4 gap-1">
+                <StatBlock label="km" value={distanceKm.toFixed(2)} />
+                <StatBlock label={autoPaused || manuallyPaused ? "Paused" : "Time"} value={formatDuration(elapsedSeconds)} />
+                <StatBlock label="km/h" value={currentSpeed.toFixed(1)} />
+                <StatBlock label="Avg" value={liveAvgSpeed.toFixed(1)} />
+              </div>
+              <div className="mt-3 grid grid-cols-3 gap-2">
+                <button type="button" onClick={full.close} className="rounded-2xl bg-surface py-3 font-display font-bold text-ink">
+                  ✕ Exit
+                </button>
+                <button
+                  type="button"
+                  onClick={manuallyPaused ? resumeRide : pauseRide}
+                  className={`rounded-2xl py-3 font-display font-bold ${manuallyPaused ? "bg-primary text-white" : "bg-amber-400 text-ink"}`}
+                >
+                  {manuallyPaused ? "▶️ Resume" : "⏸ Pause"}
+                </button>
+                <button type="button" onClick={stopRide} className="rounded-2xl bg-red-500 py-3 font-display font-bold text-white">
+                  ⏹ End
+                </button>
+              </div>
+            </div>
+          )}
+          </div>
+          {milestone && !full.on && (
+            <p role="status" className="mt-3 rounded-2xl bg-primary/10 p-3 text-center text-sm font-bold text-primary">
+              🎉 {milestone}
+            </p>
+          )}
+          {announceKm > 0 && (
+            <button
+              type="button"
+              aria-pressed={voiceOn}
+              onClick={() => {
+                setVoiceOn(!voiceOn);
+                setVoice(!voiceOn);
+              }}
+              className="mt-3 w-full rounded-2xl bg-surface px-3 py-2 text-xs font-bold text-ink"
+            >
+              {voiceOn ? `🔊 Voice on: every ${announceKm} km` : "🔇 Voice off"}
+            </button>
+          )}
+          {locationDenied && !tracking && (
+            <p className="mt-3 rounded-2xl bg-amber-100 p-3 text-center text-sm font-bold text-amber-700">
+              📍 Location is off. Allow location for {isNativeApp() ? "FC Ride Squad" : "this site"} in your phone's
+              settings to see yourself on the map.
+            </p>
+          )}
+          {locating && !tracking && (
+            <p className="mt-3 text-center text-xs font-bold text-muted">📡 Finding your location…</p>
+          )}
+          {squad.rows && (
+            <NearbyRiders
+              riders={squadMates}
+              me={myFix}
+              offline={squad.offline}
+              updatedAt={squad.updatedAt}
+              hidden={hiddenStates}
+              onToggle={(state) =>
+                setHiddenStates((cur) => (cur.includes(state) ? cur.filter((s) => s !== state) : [...cur, state]))
+              }
+              onPick={(r) => setMapFocus({ lat: r.lat, lng: r.lng })}
+            />
+          )}
 
           {manuallyPaused && (
             <p className="mt-4 rounded-2xl bg-amber-100 p-3 text-center text-sm font-bold text-amber-700">
@@ -873,9 +1063,10 @@ export default function TrackRide() {
           </div>
         )}
 
+
         {rider?.status === "approved" ? (
           <div data-tour="tracker-squad">
-            <SquadLive riderId={riderId} destination={destination} sosSpots={sosSpots} />
+            <SquadLive riderId={riderId} squad={squadForMap} destination={destination} sosSpots={sosSpots} />
           </div>
         ) : rider ? (
           <div className="card p-5 text-center text-sm text-muted">
@@ -922,6 +1113,7 @@ export default function TrackRide() {
           )}
 
           <RideHistoryList
+            riderId={riderId}
             rides={filteredRides}
             emptyMessage={
               rides.length === 0

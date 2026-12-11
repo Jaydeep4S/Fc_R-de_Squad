@@ -4,8 +4,12 @@ import { haversineKm } from "./geo.js";
 // Location points are only recorded while a rider's tracker is running, so a
 // long gap between two consecutive points means the later one began a new ride.
 const NEW_RIDE_GAP_MS = 30 * 60 * 1000;
-// A rider whose last point is this recent is treated as out on the road.
-export const ON_ROAD_MS = 30 * 60 * 1000;
+// A rider whose last point is this recent, and who hasn't saved a ride since,
+// is treated as out on the road: an older last point usually means they're
+// riding without internet. Matches the client's lib/squadStatus.js.
+const ON_ROAD_MS = 3 * 60 * 60 * 1000;
+// A ride's end and its last point come from different clocks.
+const CLOCK_SLACK_MS = 30 * 1000;
 // Matches the location retention window in routes/locations.js.
 const WINDOW_MS = 48 * 60 * 60 * 1000;
 // Every rider's tracker polls this, so build it at most once per interval.
@@ -41,13 +45,23 @@ export function currentRide(points) {
 
 async function buildSnapshot() {
   const cutoff = new Date(Date.now() - WINDOW_MS).toISOString();
-  const [riders, locations] = await Promise.all([
+  const [riders, locations, rides] = await Promise.all([
     readTable("riders"),
     readPages((from, to) =>
       supabase.from("locations").select("id, riderId, lat, lng, recordedAt")
         .gte("recordedAt", cutoff).order("id").range(from, to)
     ),
+    readPages((from, to) =>
+      supabase.from("rides").select("id, riderId, endedAt")
+        .gte("endedAt", cutoff).order("id").range(from, to)
+    ),
   ]);
+
+  const lastRideEnd = new Map(); // riderId -> when their latest saved ride ended
+  for (const { riderId, endedAt } of rides) {
+    const end = new Date(endedAt).getTime();
+    if (end > (lastRideEnd.get(riderId) ?? 0)) lastRideEnd.set(riderId, end);
+  }
 
   const byRider = new Map();
   for (const location of locations) {
@@ -64,7 +78,10 @@ async function buildSnapshot() {
       return {
         rider,
         ...(ride || { lat: null, lng: null, recordedAt: null, rideStartedAt: null, rideKm: 0, rideSeconds: 0, rideAvgKmh: 0 }),
-        onRoad: !!ride && now - time(ride) <= ON_ROAD_MS,
+        onRoad:
+          !!ride &&
+          now - time(ride) <= ON_ROAD_MS &&
+          time(ride) > (lastRideEnd.get(rider.id) ?? 0) + CLOCK_SLACK_MS,
       };
     })
     .sort(compareRows);

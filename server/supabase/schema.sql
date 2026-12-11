@@ -108,6 +108,26 @@ create table if not exists public.admin_roles (
   "grantedAt" text not null
 );
 
+-- Kudos and likes on rides.
+create table if not exists public.ride_reactions (
+  "rideId" text not null references public.rides(id) on delete cascade,
+  "riderId" text not null references public.riders(id) on delete cascade,
+  kind text not null,
+  "createdAt" text not null,
+  primary key ("rideId", "riderId", kind)
+);
+
+-- People who may only watch riders on the map, each with a secret link.
+-- "riderId" limits the link to one rider; null means every rider.
+create table if not exists public.viewers (
+  id text primary key,
+  code text not null unique,
+  name text not null,
+  "riderId" text references public.riders(id) on delete cascade,
+  "createdBy" text,
+  "createdAt" text not null
+);
+
 create or replace function public.next_bib_number()
 returns bigint
 language sql
@@ -151,11 +171,15 @@ alter table public.audit_logs enable row level security;
 alter table public.messages enable row level security;
 alter table public.destinations enable row level security;
 alter table public.admin_roles enable row level security;
+alter table public.ride_reactions enable row level security;
+alter table public.viewers enable row level security;
 
 revoke all on public.riders, public.rides, public.locations, public.alerts,
-  public.counters, public.audit_logs, public.messages, public.destinations, public.admin_roles from anon, authenticated;
+  public.counters, public.audit_logs, public.messages, public.destinations, public.admin_roles,
+  public.ride_reactions, public.viewers from anon, authenticated;
 grant all on public.riders, public.rides, public.locations, public.alerts,
-  public.counters, public.audit_logs, public.messages, public.destinations, public.admin_roles to service_role;
+  public.counters, public.audit_logs, public.messages, public.destinations, public.admin_roles,
+  public.ride_reactions, public.viewers to service_role;
 revoke all on function public.next_bib_number() from public, anon, authenticated;
 grant execute on function public.next_bib_number() to service_role;
 revoke all on function public.save_location_points(jsonb, text) from public, anon, authenticated;

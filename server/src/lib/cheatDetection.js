@@ -1,4 +1,5 @@
 import { haversineKm } from "./geo.js";
+import { isEstimatedPoint } from "./rideMath.js";
 
 // Organisers' rule: riding at or above the flag speed (25 km/h unless an admin
 // changes it) gets a ride flagged for review.
@@ -7,6 +8,8 @@ import { haversineKm } from "./geo.js";
 // flagged when its overall average is above the limit, or when it stays above
 // the limit for a full minute.
 export const DEFAULT_SPEED_LIMIT_KMH = 25;
+// How the flag reason of a ride an admin has cleared starts.
+export const CLEARED_BY = "Cleared by ";
 const MIN_SUSTAINED_SECONDS = 60;
 const MIN_SEGMENT_SECONDS = 5; // ignore noisy back-to-back GPS fixes
 const MIN_AVERAGE_KM = 0.2; // a few metres of GPS wobble can't be judged by its average
@@ -17,15 +20,20 @@ const MIN_AVERAGE_KM = 0.2; // a few metres of GPS wobble can't be judged by its
 // `reportedAvgKmh` is the average the app saved for the ride (distance over
 // moving time, the number riders and rankings see). It counts too, because the
 // path's own clock includes stops and GPS gaps that make a fast ride look slow.
-export function detectSuspiciousSpeed(path, limitKmh = DEFAULT_SPEED_LIMIT_KMH, reportedAvgKmh = 0) {
+// Road filled in where GPS was lost is our own guess, so a ride is never
+// flagged for it: across such a gap only the straight line between the two
+// real positions counts.
+export function detectSuspiciousSpeed(fullPath, limitKmh = DEFAULT_SPEED_LIMIT_KMH, reportedAvgKmh = 0) {
   const empty = { flagged: false, reason: null, maxSustainedKmh: 0, maxSustainedSeconds: 0 };
-  if (!Array.isArray(path) || path.length < 2) return empty;
+  const path = Array.isArray(fullPath) ? fullPath.filter((p) => !isEstimatedPoint(p)) : [];
+  if (path.length < 2) return empty;
 
   // Speed is measured over windows of at least MIN_SEGMENT_SECONDS (GPS gives a
   // fix every second or so, and one-second hops are too noisy on their own).
   let anchorIdx = 0; // start of the current window
   let windowKm = 0;
   let runStartMs = null; // when the current over-the-limit run began
+  let runKm = 0; // and how far it has gone
   let best = { kmh: 0, seconds: 0 };
   let totalKm = 0;
 
@@ -49,10 +57,13 @@ export function detectSuspiciousSpeed(path, limitKmh = DEFAULT_SPEED_LIMIT_KMH, 
 
     const speedKmh = windowKm / (dtSeconds / 3600);
     if (speedKmh >= limitKmh) {
-      if (runStartMs === null) runStartMs = t1;
+      if (runStartMs === null) {
+        runStartMs = t1;
+        runKm = 0;
+      }
+      runKm += windowKm;
       const runSeconds = (t2 - runStartMs) / 1000;
-      if (runSeconds > best.seconds) best = { kmh: speedKmh, seconds: runSeconds };
-      else if (runSeconds === best.seconds) best.kmh = Math.max(best.kmh, speedKmh);
+      if (runSeconds > best.seconds) best = { kmh: runKm / (runSeconds / 3600), seconds: runSeconds };
     } else {
       runStartMs = null;
     }

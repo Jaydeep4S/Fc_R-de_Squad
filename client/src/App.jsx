@@ -1,4 +1,4 @@
-import { Route, Routes } from "react-router-dom";
+import { Route, Routes, useLocation } from "react-router-dom";
 import Navbar from "./components/Navbar.jsx";
 import AlertCenter from "./components/AlertCenter.jsx";
 import Register from "./pages/Register.jsx";
@@ -15,11 +15,22 @@ import AdminMessages from "./pages/AdminMessages.jsx";
 import AdminAuditLog from "./pages/AdminAuditLog.jsx";
 import TrackRide from "./pages/TrackRide.jsx";
 import FindMyLink from "./pages/FindMyLink.jsx";
+import SquadRides from "./pages/SquadRides.jsx";
+import AdminViewers from "./pages/AdminViewers.jsx";
+import Watch from "./pages/Watch.jsx";
 import AdminDestination from "./pages/AdminDestination.jsx";
 import { TourProvider } from "./components/Tour.jsx";
 import PerformanceBar from "./components/PerformanceBar.jsx";
 
 export default function App() {
+  // A viewer's link shows the map and nothing else of the app.
+  if (useLocation().pathname.startsWith("/watch/")) {
+    return (
+      <Routes>
+        <Route path="/watch/:code" element={<Watch />} />
+      </Routes>
+    );
+  }
   return (
     <TourProvider>
       <Navbar />
@@ -37,6 +48,8 @@ export default function App() {
         <Route path="/admin/messages" element={<AdminMessages />} />
         <Route path="/admin/audit" element={<AdminAuditLog />} />
         <Route path="/admin/destination" element={<AdminDestination />} />
+        <Route path="/admin/viewers" element={<AdminViewers />} />
+        <Route path="/feed" element={<SquadRides />} />
         <Route path="/admin/rules" element={<AdminRideRules />} />
         <Route path="/rides" element={<FindMyLink />} />
         <Route path="/rides/:riderId" element={<TrackRide />} />

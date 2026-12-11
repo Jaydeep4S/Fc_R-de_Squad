@@ -56,20 +56,26 @@ function summarize(rides, riderById) {
 
 // Best performers for a range [from, to) (returned as `day`, which the bar
 // uses for "today") and overall: every ride before `to`.
-// Only approved riders count, and flagged rides are left out.
+// Only approved riders count. Flagged rides don't, but `day.flagged` lists
+// them, so nobody wonders where a ride went.
 export async function performanceFor(fromIso, toIso) {
-  const [riders, rides] = await Promise.all([
+  const [riders, allRides] = await Promise.all([
     readPages((from, to) =>
       supabase.from("riders").select("id, name, bibNumber, city").eq("status", "approved").order("id").range(from, to)
     ),
     readPages((from, to) =>
-      supabase.from("rides").select("id, riderId, distanceKm, durationSeconds, avgSpeedKmh, startedAt")
-        .eq("flagged", false).lt("startedAt", toIso).order("id").range(from, to)
+      supabase.from("rides").select("id, riderId, distanceKm, durationSeconds, avgSpeedKmh, startedAt, flagged")
+        .lt("startedAt", toIso).order("id").range(from, to)
     ),
   ]);
   const riderById = new Map(riders.map((rider) => [rider.id, rider]));
+  const rides = allRides.filter((ride) => !ride.flagged);
+  const flagged = allRides.filter((ride) => ride.flagged && ride.startedAt >= fromIso);
   return {
-    day: summarize(rides.filter((ride) => ride.startedAt >= fromIso), riderById),
+    day: {
+      ...summarize(rides.filter((ride) => ride.startedAt >= fromIso), riderById),
+      flagged: summarize(flagged, riderById).ranking,
+    },
     overall: summarize(rides, riderById),
     fastestMinKm: FASTEST_MIN_KM,
   };
