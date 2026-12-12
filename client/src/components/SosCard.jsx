@@ -115,7 +115,7 @@ export default function SosCard({ activeMessage, busy, error, onSend, onSafe }) 
               onChange={(e) => setNote(e.target.value)}
               placeholder={
                 canDictate
-                  ? "Type or tap 🎤 and speak a note (optional), e.g. near the petrol pump after the bridge"
+                  ? "Type or tap 🎙️ and speak a note (optional), e.g. near the petrol pump after the bridge"
                   : "Add a note (optional), e.g. near the petrol pump after the bridge"
               }
             />
@@ -129,7 +129,7 @@ export default function SosCard({ activeMessage, busy, error, onSend, onSafe }) 
                   listening ? "animate-pulse bg-red-600 text-white" : "bg-red-50 text-red-700"
                 }`}
               >
-                <span className="text-2xl">{listening ? "⏹" : "🎤"}</span>
+                <span className="text-2xl">{listening ? "⏹" : "🎙️"}</span>
                 {listening ? "Stop" : "Speak"}
               </button>
             )}
