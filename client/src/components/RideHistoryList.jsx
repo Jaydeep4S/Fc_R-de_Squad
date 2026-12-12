@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { memo, useState } from "react";
 import { api } from "../api.js";
 import RideMap from "./RideMap.jsx";
 import StatBlock from "./StatBlock.jsx";
@@ -106,7 +106,7 @@ function RideRow({ ride, riderId }) {
   );
 }
 
-export default function RideHistoryList({ rides, riderId = null, emptyMessage = "No practice rides logged yet." }) {
+function RideHistoryList({ rides, riderId = null, emptyMessage = "No practice rides logged yet." }) {
   if (rides.length === 0) {
     return (
       <div className="card p-6 text-center text-sm text-muted">{emptyMessage}</div>
@@ -121,3 +121,5 @@ export default function RideHistoryList({ rides, riderId = null, emptyMessage = 
     </div>
   );
 }
+
+export default memo(RideHistoryList);

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api, getAdminToken } from "../api.js";
 import Hero from "../components/Hero.jsx";
@@ -7,7 +7,7 @@ import StatBlock from "../components/StatBlock.jsx";
 import RideHistoryList from "../components/RideHistoryList.jsx";
 import DateRangeFilter from "../components/DateRangeFilter.jsx";
 import SquadLive from "../components/SquadLive.jsx";
-import { announceFinish, announceMilestone, isVoiceOn, milestonePassed, primeVoice, setVoiceOn } from "../lib/announce.js";
+import { announceFinish, announceProgress, isVoiceOn, primeVoice, setVoiceOn } from "../lib/announce.js";
 import { useFullScreen } from "../lib/useFullScreen.js";
 import { useSettings } from "../lib/useSettings.js";
 import NearbyRiders from "../components/NearbyRiders.jsx";
@@ -76,6 +76,76 @@ function currentFix() {
   });
 }
 
+// The rider's totals over all their saved rides. Its own component, so the
+// page's every-second clock doesn't redo them.
+const MyPerformance = memo(function MyPerformance({ rides }) {
+  const totalKm = rides.reduce((sum, r) => sum + r.distanceKm, 0);
+  const totalSeconds = rides.reduce((sum, r) => sum + r.durationSeconds, 0);
+  const overallAvgKmh = totalSeconds > 0 ? totalKm / (totalSeconds / 3600) : 0;
+  const longestKm = rides.reduce((max, r) => Math.max(max, r.distanceKm), 0);
+  return (
+    <div data-tour="tracker-performance" className="card p-5">
+      <p className="mb-4 font-display text-base font-extrabold text-ink">📊 My performance</p>
+      <div className="grid grid-cols-2 gap-y-4 sm:grid-cols-4">
+        <StatBlock label="Total" value={totalKm.toFixed(1)} unit="km" />
+        <StatBlock label="Avg Speed" value={overallAvgKmh.toFixed(1)} unit="km/h" />
+        <StatBlock label="Rides" value={rides.length} />
+        <StatBlock label="Longest" value={longestKm.toFixed(1)} unit="km" />
+      </div>
+      <p className="mt-3 text-center text-xs text-muted">
+        Across all your saved rides. Open any ride below for its speed per km.
+      </p>
+    </div>
+  );
+});
+
+// Saved rides, with a date filter.
+const MyRideHistory = memo(function MyRideHistory({ rides, riderId }) {
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+  const filteredRides = useMemo(
+    () => rides.filter((r) => isWithinDateRange(r.startedAt, dateFrom, dateTo)),
+    [rides, dateFrom, dateTo]
+  );
+  return (
+    <div data-tour="tracker-history">
+      <h2 className="mb-3 font-display text-lg font-extrabold text-ink">
+        Ride History
+        {(dateFrom || dateTo) && (
+          <span className="ml-2 text-sm font-medium text-muted">
+            ({filteredRides.length} of {rides.length})
+          </span>
+        )}
+      </h2>
+
+      {rides.length > 0 && (
+        <div className="mb-3">
+          <DateRangeFilter
+            from={dateFrom}
+            to={dateTo}
+            onFromChange={setDateFrom}
+            onToChange={setDateTo}
+            onClear={() => {
+              setDateFrom("");
+              setDateTo("");
+            }}
+          />
+        </div>
+      )}
+
+      <RideHistoryList
+        riderId={riderId}
+        rides={filteredRides}
+        emptyMessage={
+          rides.length === 0
+            ? "No practice rides logged yet — start your first one above."
+            : "No rides in that date range."
+        }
+      />
+    </div>
+  );
+});
+
 // Error codes as in the browser's GeolocationPositionError (the app's GPS uses
 // the same ones).
 const GEO_DENIED = 1;
@@ -110,10 +180,10 @@ export default function TrackRide() {
   // The ride GPS's newest position, however rough: { lat, lng, accuracy, at }.
   const [rideFix, setRideFix] = useState(null);
   const [mapFocus, setMapFocus] = useState(null);
-  const full = useFullScreen(tracking);
-  const { announceKm } = useSettings();
-  const announceKmRef = useRef(announceKm); // for the GPS callback
-  announceKmRef.current = announceKm;
+  const full = useFullScreen();
+  const { announceKm, announcePlaceKm } = useSettings();
+  const announceRef = useRef(null); // for the GPS callback
+  announceRef.current = { kmEvery: announceKm, placeEvery: announcePlaceKm };
   const [milestone, setMilestone] = useState(""); // the latest announcement
   const [voiceOn, setVoice] = useState(isVoiceOn);
   const [hiddenStates, setHiddenStates] = useState([]); // kinds of rider hidden on the ride map
@@ -141,8 +211,6 @@ export default function TrackRide() {
   // With no internet the alert can't reach the server: keep what was meant to
   // be sent so the rider can text it instead (SMS works without data).
   const [sosOffline, setSosOffline] = useState(null); // { message, spot }
-  const [dateFrom, setDateFrom] = useState("");
-  const [dateTo, setDateTo] = useState("");
   const [messages, setMessages] = useState([]);
 
   const stopWatchRef = useRef(null); // stops the ride's GPS
@@ -320,6 +388,23 @@ export default function TrackRide() {
     () => squadMates.filter((r) => !hiddenStates.includes(squadState(r))),
     [squadMates, hiddenStates]
   );
+  const toggleHidden = useCallback(
+    (state) => setHiddenStates((cur) => (cur.includes(state) ? cur.filter((x) => x !== state) : [...cur, state])),
+    []
+  );
+  const mapCardRef = useRef(null);
+  // Shows a squad mate on the ride map, scrolling up to it if need be.
+  const focusRider = useCallback((r) => {
+    if (r.lat == null) return;
+    setMapFocus({ lat: r.lat, lng: r.lng });
+    mapCardRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }, []);
+  // Ending the ride from full screen shows the saved ride on the page.
+  const wasTrackingRef = useRef(tracking);
+  useEffect(() => {
+    if (wasTrackingRef.current && !tracking && full.on) full.close();
+    wasTrackingRef.current = tracking;
+  }, [tracking, full.on, full.close]); // eslint-disable-line react-hooks/exhaustive-deps
   const meOnMap = useMemo(() => myFix && { ...myFix, name: rider?.name }, [myFix, rider?.name]);
   // While riding, our own pin is where this phone is, not what the server last heard.
   const squadForMap = useMemo(() => {
@@ -535,8 +620,7 @@ export default function TrackRide() {
           }
           const beforeKm = distanceKmRef.current;
           distanceKmRef.current += movedM / 1000;
-          const passed = milestonePassed(beforeKm, distanceKmRef.current, announceKmRef.current);
-          if (passed) announceMilestone(passed, fix, setMilestone);
+          announceProgress(beforeKm, distanceKmRef.current, fix, announceRef.current, setMilestone);
           setSpeedKmh(hasSpeed && gapMs <= AUTO_PAUSE_SECONDS * 1000 ? speed * 3.6 : sinceLastKmh);
         }
         addPoint(fix);
@@ -707,11 +791,6 @@ export default function TrackRide() {
   }
 
   const hasPending = pendingCounts.locations > 0 || pendingCounts.rides > 0;
-  const filteredRides = rides.filter((r) => isWithinDateRange(r.startedAt, dateFrom, dateTo));
-  const totalKm = rides.reduce((sum, r) => sum + r.distanceKm, 0);
-  const totalSeconds = rides.reduce((sum, r) => sum + r.durationSeconds, 0);
-  const overallAvgKmh = totalSeconds > 0 ? totalKm / (totalSeconds / 3600) : 0;
-  const longestKm = rides.reduce((max, r) => Math.max(max, r.distanceKm), 0);
 
   return (
     <div>
@@ -835,7 +914,7 @@ export default function TrackRide() {
           </div>
         )}
 
-        <div data-tour="tracker-map" className="card p-5">
+        <div ref={mapCardRef} data-tour="tracker-map" className="card scroll-mt-24 p-5">
           <div
             className={full.on ? "fixed inset-0 z-40 flex flex-col bg-white" : ""}
             style={full.on ? { paddingTop: "env(safe-area-inset-top, 0px)", paddingBottom: "env(safe-area-inset-bottom, 0px)" } : undefined}
@@ -845,7 +924,7 @@ export default function TrackRide() {
             points={points}
             live={tracking}
             height={full.on ? "100%" : 300}
-            onFullScreen={tracking && !full.on ? full.open : null}
+            onFullScreen={full.on ? null : full.open}
             destination={destination}
             sosSpots={sosSpots}
             me={meOnMap}
@@ -863,6 +942,16 @@ export default function TrackRide() {
                 <StatBlock label="km/h" value={currentSpeed.toFixed(1)} />
                 <StatBlock label="Avg" value={liveAvgSpeed.toFixed(1)} />
               </div>
+              {!tracking ? (
+                <div className="mt-3 grid grid-cols-3 gap-2">
+                  <button type="button" onClick={full.close} className="rounded-2xl bg-surface py-3 font-display font-bold text-ink">
+                    ✕ Exit
+                  </button>
+                  <button type="button" onClick={startRide} className="col-span-2 rounded-2xl bg-primary py-3 font-display font-bold text-white">
+                    ▶️ Start Ride
+                  </button>
+                </div>
+              ) : (
               <div className="mt-3 grid grid-cols-3 gap-2">
                 <button type="button" onClick={full.close} className="rounded-2xl bg-surface py-3 font-display font-bold text-ink">
                   ✕ Exit
@@ -878,6 +967,7 @@ export default function TrackRide() {
                   ⏹ End
                 </button>
               </div>
+              )}
             </div>
           )}
           </div>
@@ -886,7 +976,7 @@ export default function TrackRide() {
               🎉 {milestone}
             </p>
           )}
-          {announceKm > 0 && (
+          {(announceKm > 0 || announcePlaceKm > 0) && (
             <button
               type="button"
               aria-pressed={voiceOn}
@@ -896,7 +986,11 @@ export default function TrackRide() {
               }}
               className="mt-3 w-full rounded-2xl bg-surface px-3 py-2 text-xs font-bold text-ink"
             >
-              {voiceOn ? `🔊 Voice on: every ${announceKm} km` : "🔇 Voice off"}
+              {voiceOn
+                ? `🔊 Voice on: ${[announceKm > 0 && `km every ${announceKm} km`, announcePlaceKm > 0 && `place every ${announcePlaceKm} km`]
+                    .filter(Boolean)
+                    .join(", ")}`
+                : "🔇 Voice off"}
             </button>
           )}
           {locationDenied && !tracking && (
@@ -915,10 +1009,8 @@ export default function TrackRide() {
               offline={squad.offline}
               updatedAt={squad.updatedAt}
               hidden={hiddenStates}
-              onToggle={(state) =>
-                setHiddenStates((cur) => (cur.includes(state) ? cur.filter((s) => s !== state) : [...cur, state]))
-              }
-              onPick={(r) => setMapFocus({ lat: r.lat, lng: r.lng })}
+              onToggle={toggleHidden}
+              onPick={focusRider}
             />
           )}
 
@@ -1066,62 +1158,17 @@ export default function TrackRide() {
 
         {rider?.status === "approved" ? (
           <div data-tour="tracker-squad">
-            <SquadLive riderId={riderId} squad={squadForMap} destination={destination} sosSpots={sosSpots} />
+            <SquadLive riderId={riderId} squad={squadForMap} onPick={focusRider} />
           </div>
         ) : rider ? (
           <div className="card p-5 text-center text-sm text-muted">
-            🛰️ Once you're approved, you'll see where your squad mates are right here.
+            🛰️ Once you're approved, you'll see your squad mates here and on the map.
           </div>
         ) : null}
 
-        <div data-tour="tracker-performance" className="card p-5">
-          <p className="mb-4 font-display text-base font-extrabold text-ink">📊 My performance</p>
-          <div className="grid grid-cols-2 gap-y-4 sm:grid-cols-4">
-            <StatBlock label="Total" value={totalKm.toFixed(1)} unit="km" />
-            <StatBlock label="Avg Speed" value={overallAvgKmh.toFixed(1)} unit="km/h" />
-            <StatBlock label="Rides" value={rides.length} />
-            <StatBlock label="Longest" value={longestKm.toFixed(1)} unit="km" />
-          </div>
-          <p className="mt-3 text-center text-xs text-muted">
-            Across all your saved rides. Open any ride below for its speed per km.
-          </p>
-        </div>
+        <MyPerformance rides={rides} />
 
-        <div data-tour="tracker-history">
-          <h2 className="mb-3 font-display text-lg font-extrabold text-ink">
-            Ride History
-            {(dateFrom || dateTo) && (
-              <span className="ml-2 text-sm font-medium text-muted">
-                ({filteredRides.length} of {rides.length})
-              </span>
-            )}
-          </h2>
-
-          {rides.length > 0 && (
-            <div className="mb-3">
-              <DateRangeFilter
-                from={dateFrom}
-                to={dateTo}
-                onFromChange={setDateFrom}
-                onToChange={setDateTo}
-                onClear={() => {
-                  setDateFrom("");
-                  setDateTo("");
-                }}
-              />
-            </div>
-          )}
-
-          <RideHistoryList
-            riderId={riderId}
-            rides={filteredRides}
-            emptyMessage={
-              rides.length === 0
-                ? "No practice rides logged yet — start your first one above."
-                : "No rides in that date range."
-            }
-          />
-        </div>
+        <MyRideHistory rides={rides} riderId={riderId} />
       </div>
     </div>
   );

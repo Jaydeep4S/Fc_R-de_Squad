@@ -113,7 +113,7 @@ export const TOURS = {
         target: "tracker-squad",
         optional: true,
         title: "Squad live 🛰️",
-        body: "See where your squad mates are. Riders on the road are ranked by km covered on their current ride. Tap 🧭 for directions to someone or 📞 to call them. Use it to meet up or get help.",
+        body: "Your squad mates. Riders on the road are ranked by km covered on their current ride. Tap a name to see them on the map above, 🧭 for directions or 📞 to call them. Use it to meet up or get help.",
       },
       {
         target: "tracker-performance",

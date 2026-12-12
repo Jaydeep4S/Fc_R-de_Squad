@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { canDictate, dictate } from "../lib/dictate.js";
 
 // Most urgent first, so a rider in real trouble finds theirs at a glance.
 export const SOS_PROBLEMS = [
@@ -20,8 +21,33 @@ export default function SosCard({ activeMessage, busy, error, onSend, onSafe }) 
   const [open, setOpen] = useState(false);
   const [problem, setProblem] = useState(null);
   const [note, setNote] = useState("");
+  const [listening, setListening] = useState(false);
+  const [micError, setMicError] = useState("");
+  const stopListeningRef = useRef(null);
+
+  useEffect(() => () => stopListeningRef.current?.(), []);
+
+  // Speak the note instead of typing it: what's heard is added after what's there.
+  function toggleMic() {
+    if (listening) {
+      stopListeningRef.current?.();
+      return;
+    }
+    const before = note.trim();
+    setMicError("");
+    setListening(true);
+    stopListeningRef.current = dictate(
+      (heard) => setNote(`${before}${before ? " " : ""}${heard}`.slice(0, NOTE_MAX)),
+      (error) => {
+        setListening(false);
+        stopListeningRef.current = null;
+        if (error) setMicError(error);
+      }
+    );
+  }
 
   function reset() {
+    stopListeningRef.current?.();
     setOpen(false);
     setProblem(null);
     setNote("");
@@ -80,14 +106,36 @@ export default function SosCard({ activeMessage, busy, error, onSend, onSafe }) 
             ))}
           </div>
 
-          <textarea
-            className="input mt-3 text-sm"
-            rows={2}
-            maxLength={NOTE_MAX}
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-            placeholder="Add a note (optional), e.g. near the petrol pump after the bridge"
-          />
+          <div className="mt-3 flex items-stretch gap-2">
+            <textarea
+              className="input flex-1 text-sm"
+              rows={2}
+              maxLength={NOTE_MAX}
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder={
+                canDictate
+                  ? "Type or tap 🎤 and speak a note (optional), e.g. near the petrol pump after the bridge"
+                  : "Add a note (optional), e.g. near the petrol pump after the bridge"
+              }
+            />
+            {canDictate && (
+              <button
+                type="button"
+                onClick={toggleMic}
+                aria-pressed={listening}
+                aria-label={listening ? "Stop listening" : "Speak your note"}
+                className={`flex w-16 flex-shrink-0 flex-col items-center justify-center rounded-2xl text-xs font-bold transition active:scale-95 ${
+                  listening ? "animate-pulse bg-red-600 text-white" : "bg-red-50 text-red-700"
+                }`}
+              >
+                <span className="text-2xl">{listening ? "⏹" : "🎤"}</span>
+                {listening ? "Stop" : "Speak"}
+              </button>
+            )}
+          </div>
+          {listening && <p className="mt-1 text-xs font-bold text-red-600">🎙️ Listening… speak now.</p>}
+          {micError && <p className="mt-1 text-xs font-bold text-amber-700">{micError}</p>}
 
           <div className="mt-3 flex gap-2">
             <button onClick={reset} disabled={busy} className="btn-ghost flex-1 py-3">

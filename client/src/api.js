@@ -89,11 +89,11 @@ export const api = {
 
   // Change the flag speed and/or lap distance. `recheck` re-applies the flag
   // speed to every saved ride.
-  async adminSaveSettings({ flagSpeedKmh, lapKm, announceKm, recheck }) {
+  async adminSaveSettings({ flagSpeedKmh, lapKm, announceKm, announcePlaceKm, recheck }) {
     const res = await fetch(`${BASE}/settings`, {
       method: "PUT",
       headers: { ...authHeaders(), "Content-Type": "application/json" },
-      body: JSON.stringify({ flagSpeedKmh, lapKm, announceKm, recheck }),
+      body: JSON.stringify({ flagSpeedKmh, lapKm, announceKm, announcePlaceKm, recheck }),
     });
     return handle(res);
   },

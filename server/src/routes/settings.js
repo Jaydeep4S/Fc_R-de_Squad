@@ -85,7 +85,7 @@ router.put("/", requireAdmin, asyncHandler(async (req, res) => {
   const body = req.body || {};
   const before = await getSettings();
   const changes = {};
-  for (const field of ["flagSpeedKmh", "lapKm", "announceKm"]) {
+  for (const field of ["flagSpeedKmh", "lapKm", "announceKm", "announcePlaceKm"]) {
     if (body[field] === undefined || body[field] === null || body[field] === "") continue;
     const { value, error } = parseSetting(field, body[field]);
     if (error) return res.status(400).json({ error });
@@ -98,7 +98,8 @@ router.put("/", requireAdmin, asyncHandler(async (req, res) => {
   const parts = [];
   if (changes.flagSpeedKmh !== undefined) parts.push(`flag speed ${before.flagSpeedKmh} → ${changes.flagSpeedKmh} km/h`);
   if (changes.lapKm !== undefined) parts.push(`lap ${before.lapKm} → ${changes.lapKm} km`);
-  if (changes.announceKm !== undefined) parts.push(`announce every ${before.announceKm} → ${changes.announceKm} km`);
+  if (changes.announceKm !== undefined) parts.push(`km announced every ${before.announceKm} → ${changes.announceKm} km`);
+  if (changes.announcePlaceKm !== undefined) parts.push(`place announced every ${before.announcePlaceKm} → ${changes.announcePlaceKm} km`);
   if (recheck) {
     parts.push(
       `re-checked ${recheck.checked} rides: ${recheck.nowFlagged} newly flagged, ${recheck.cleared} cleared, ` +

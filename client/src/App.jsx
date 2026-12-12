@@ -1,40 +1,49 @@
+import { lazy, Suspense } from "react";
 import { Route, Routes, useLocation } from "react-router-dom";
 import Navbar from "./components/Navbar.jsx";
 import AlertCenter from "./components/AlertCenter.jsx";
 import Register from "./pages/Register.jsx";
-import Board from "./pages/Board.jsx";
-import AdminLogin from "./pages/AdminLogin.jsx";
-import AdminDashboard from "./pages/AdminDashboard.jsx";
-import AdminRiderDetail from "./pages/AdminRiderDetail.jsx";
-import AdminAddRider from "./pages/AdminAddRider.jsx";
-import AdminLiveMap from "./pages/AdminLiveMap.jsx";
-import AdminRideRules from "./pages/AdminRideRules.jsx";
-import AdminFlaggedRides from "./pages/AdminFlaggedRides.jsx";
-import AdminHelpDesk from "./pages/AdminHelpDesk.jsx";
-import AdminMessages from "./pages/AdminMessages.jsx";
-import AdminAuditLog from "./pages/AdminAuditLog.jsx";
 import TrackRide from "./pages/TrackRide.jsx";
-import FindMyLink from "./pages/FindMyLink.jsx";
-import SquadRides from "./pages/SquadRides.jsx";
-import AdminViewers from "./pages/AdminViewers.jsx";
-import Watch from "./pages/Watch.jsx";
-import AdminDestination from "./pages/AdminDestination.jsx";
 import { TourProvider } from "./components/Tour.jsx";
 import PerformanceBar from "./components/PerformanceBar.jsx";
+
+// Pages other than the tracker and the sign-up load when first opened, so the
+// app starts faster.
+const Board = lazy(() => import("./pages/Board.jsx"));
+const AdminLogin = lazy(() => import("./pages/AdminLogin.jsx"));
+const AdminDashboard = lazy(() => import("./pages/AdminDashboard.jsx"));
+const AdminRiderDetail = lazy(() => import("./pages/AdminRiderDetail.jsx"));
+const AdminAddRider = lazy(() => import("./pages/AdminAddRider.jsx"));
+const AdminLiveMap = lazy(() => import("./pages/AdminLiveMap.jsx"));
+const AdminRideRules = lazy(() => import("./pages/AdminRideRules.jsx"));
+const AdminFlaggedRides = lazy(() => import("./pages/AdminFlaggedRides.jsx"));
+const AdminHelpDesk = lazy(() => import("./pages/AdminHelpDesk.jsx"));
+const AdminMessages = lazy(() => import("./pages/AdminMessages.jsx"));
+const AdminAuditLog = lazy(() => import("./pages/AdminAuditLog.jsx"));
+const FindMyLink = lazy(() => import("./pages/FindMyLink.jsx"));
+const SquadRides = lazy(() => import("./pages/SquadRides.jsx"));
+const AdminViewers = lazy(() => import("./pages/AdminViewers.jsx"));
+const Watch = lazy(() => import("./pages/Watch.jsx"));
+const AdminDestination = lazy(() => import("./pages/AdminDestination.jsx"));
+
+const pageLoading = <p className="py-16 text-center text-sm text-muted">Loading…</p>;
 
 export default function App() {
   // A viewer's link shows the map and nothing else of the app.
   if (useLocation().pathname.startsWith("/watch/")) {
     return (
-      <Routes>
-        <Route path="/watch/:code" element={<Watch />} />
-      </Routes>
+      <Suspense fallback={pageLoading}>
+        <Routes>
+          <Route path="/watch/:code" element={<Watch />} />
+        </Routes>
+      </Suspense>
     );
   }
   return (
     <TourProvider>
       <Navbar />
       <AlertCenter />
+      <Suspense fallback={pageLoading}>
       <Routes>
         <Route path="/" element={<Register />} />
         <Route path="/board" element={<Board />} />
@@ -54,6 +63,7 @@ export default function App() {
         <Route path="/rides" element={<FindMyLink />} />
         <Route path="/rides/:riderId" element={<TrackRide />} />
       </Routes>
+      </Suspense>
       {/* Room so the performance bar never covers the end of a page. */}
       <div aria-hidden className="h-24" style={{ marginBottom: "env(safe-area-inset-bottom, 0px)" }} />
       <PerformanceBar />

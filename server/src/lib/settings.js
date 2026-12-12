@@ -2,16 +2,21 @@ import { run, supabase } from "../db.js";
 
 // Ride rules the admin can change: the speed above which a ride is flagged,
 // the lap distance riders see their splits in, and how often (in km) the
-// tracker announces the distance out loud (0 = never). Stored in the existing
+// tracker says the km completed, and the place crossed, out loud (0 = never). Stored in the existing
 // `counters` table (whole numbers only), as tenths, so 27.5 km/h is 275.
-export const DEFAULT_SETTINGS = { flagSpeedKmh: 25, lapKm: 5, announceKm: 5 };
+export const DEFAULT_SETTINGS = { flagSpeedKmh: 25, lapKm: 5, announceKm: 5, announcePlaceKm: 5 };
 export const LIMITS = {
   flagSpeedKmh: { min: 5, max: 100 },
   lapKm: { min: 1, max: 100 },
   announceKm: { min: 0, max: 100 },
+  announcePlaceKm: { min: 0, max: 100 },
 };
-const KEYS = { flagSpeedKmh: "setting_flag_speed_kmh_x10", lapKm: "setting_lap_km_x10", announceKm: "setting_announce_km_x10" };
-const LABELS = { flagSpeedKmh: "Flag speed", lapKm: "Lap distance", announceKm: "Announcement distance" };
+const KEYS = { flagSpeedKmh: "setting_flag_speed_kmh_x10", lapKm: "setting_lap_km_x10", announceKm: "setting_announce_km_x10",
+  announcePlaceKm: "setting_announce_place_km_x10",
+};
+const LABELS = { flagSpeedKmh: "Flag speed", lapKm: "Lap distance", announceKm: "Km announcement distance",
+  announcePlaceKm: "Place announcement distance",
+};
 const CACHE_MS = 15000;
 
 let cache = null; // { at, value }

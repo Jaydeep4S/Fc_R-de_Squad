@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { riderIcon } from "./LiveMap.jsx";
@@ -10,13 +10,6 @@ import { isBreakPoint, isEstimatedPoint } from "../lib/rideMath.js";
 const START_STYLE = { radius: 7, color: "#0f172a", weight: 2, fillColor: "#10b981", fillOpacity: 1 };
 const END_STYLE = { radius: 7, color: "#0f172a", weight: 2, fillColor: "#ef4444", fillOpacity: 1 };
 
-// Index in `points` where stretch `s` starts.
-function stretchStart(stretches, s) {
-  let n = 0;
-  for (let k = 0; k < s; k++) n += stretches[k].length;
-  return n;
-}
-
 const OLD_FIX_MS = 2 * 60 * 1000; // after this, our own pin says how old it is
 const NOBODY = [];
 
@@ -24,7 +17,7 @@ const NOBODY = [];
 // the other riders, shown on the rider's own ride map. The map follows
 // `me` until the rider moves it; "My location" follows again. `focus`
 // ({ lat, lng }) moves the map to a spot.
-export default function RideMap({
+function RideMap({
   points = [],
   height = 260,
   live = false,
@@ -60,7 +53,8 @@ export default function RideMap({
   }, []);
 
   useEffect(() => {
-    const map = L.map(containerRef.current, { attributionControl: false });
+    // Canvas draws long routes much faster than SVG.
+    const map = L.map(containerRef.current, { attributionControl: false, preferCanvas: true });
     map.setView([20.5937, 78.9629], 5);
     L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
       maxZoom: 19,
@@ -120,10 +114,13 @@ export default function RideMap({
     });
     // The tracked line skips the filled-in stretches.
     const trackedOnly = [];
-    tracked.forEach((stretch, s) => {
+    let start = 0; // index in `points` where this stretch begins
+    tracked.forEach((stretch) => {
       let current = [];
+      const first = start;
+      start += stretch.length;
       stretch.forEach((ll, j) => {
-        const p = points[stretchStart(tracked, s) + j];
+        const p = points[first + j];
         if (isEstimatedPoint(p)) {
           if (current.length > 1) trackedOnly.push(current);
           current = [];
@@ -262,3 +259,5 @@ export default function RideMap({
     </div>
   );
 }
+
+export default memo(RideMap);

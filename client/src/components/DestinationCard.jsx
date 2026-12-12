@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { haversineKm } from "../lib/rideMath.js";
 import { navigateUrl } from "../lib/useDestination.js";
 
@@ -6,7 +7,7 @@ const ARRIVED_KM = 0.15;
 // Where the squad is heading, how far away it is, and a button that opens
 // turn-by-turn directions in Google Maps. `position` is the rider's [lat, lng],
 // or null when unknown.
-export default function DestinationCard({ destination, position }) {
+function DestinationCard({ destination, position }) {
   const here = position;
   const km = here ? haversineKm(here, [destination.lat, destination.lng]) : null;
   const arrived = km != null && km <= ARRIVED_KM;
@@ -47,3 +48,5 @@ export default function DestinationCard({ destination, position }) {
     </div>
   );
 }
+
+export default memo(DestinationCard);

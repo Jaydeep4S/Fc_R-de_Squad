@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { api } from "../api.js";
 import { formatRelativeTime, haversineKm } from "../lib/rideMath.js";
@@ -25,7 +25,7 @@ function distanceLabel(km) {
 // When the rider reaches a spot where a squad mate raised an SOS, say so, even
 // if they missed or silenced the alarm: once as a pop-up (with a buzz, a chime
 // and, in the app, a notification), and on the page for as long as they're there.
-export default function SosNearby({ spots, position, riderId }) {
+function SosNearby({ spots, position, riderId }) {
   const [callingId, setCallingId] = useState(null);
   const [callError, setCallError] = useState("");
 
@@ -145,3 +145,5 @@ function SpotCard({ spot: s, calling, onCall }) {
     </div>
   );
 }
+
+export default memo(SosNearby);

@@ -2,9 +2,9 @@ import { useEffect, useState } from "react";
 import { api } from "../api.js";
 
 // Ride rules set by the admin: the flag speed, the lap distance, and how
-// often the tracker announces progress (km; 0 = never). The last
+// often the tracker says the km completed and the place crossed (km; 0 = never). The last
 // known values are kept on the phone, so the tracker still knows them offline.
-export const DEFAULT_SETTINGS = { flagSpeedKmh: 25, lapKm: 5, announceKm: 5 };
+export const DEFAULT_SETTINGS = { flagSpeedKmh: 25, lapKm: 5, announceKm: 5, announcePlaceKm: 5 };
 const KEY = "fc_settings";
 const listeners = new Set();
 let request = null;

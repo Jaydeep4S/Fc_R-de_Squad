@@ -3,7 +3,6 @@ import { Link, Navigate, useSearchParams } from "react-router-dom";
 import confetti from "canvas-confetti";
 import { api, getAdminToken } from "../api.js";
 import { getMyRiderId, setMyRiderId } from "../lib/myRider.js";
-import { isNativeApp } from "../lib/platform.js";
 import Hero from "../components/Hero.jsx";
 
 const BLOOD_GROUPS = ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"];
@@ -31,9 +30,14 @@ function Field({ label, children }) {
 
 export default function Register() {
   const [searchParams] = useSearchParams();
-  // A phone that's already registered goes to the login page instead
-  // (?new=1 lets someone register a different rider on the same phone).
-  const [alreadyRegistered] = useState(() => !!getMyRiderId() && !getAdminToken() && searchParams.get("new") !== "1");
+  // Opening the app on a phone that's already registered goes straight to
+  // that rider's tracker, admin or not; an admin who doesn't ride goes to the
+  // dashboard. ?new=1 shows the form anyway, to register someone else.
+  const [goTo] = useState(() => {
+    if (searchParams.get("new") === "1") return null;
+    if (getMyRiderId()) return `/rides/${getMyRiderId()}`;
+    return getAdminToken() ? "/admin/dashboard" : null;
+  });
   const [form, setForm] = useState(initialForm);
   const [photoFile, setPhotoFile] = useState(null);
   const [photoPreview, setPhotoPreview] = useState(null);
@@ -83,9 +87,7 @@ export default function Register() {
     }
   }
 
-  // Already registered on this phone: the app opens straight on the tracker
-  // (like a ride app's record screen); the website shows the login page.
-  if (alreadyRegistered) return <Navigate to={isNativeApp() ? `/rides/${getMyRiderId()}` : "/rides"} replace />;
+  if (goTo) return <Navigate to={goTo} replace />;
 
   if (result) {
     return (

@@ -1,7 +1,6 @@
-import { useCallback, useState } from "react";
+import { memo, useCallback, useState } from "react";
 import { api } from "../api.js";
 import Avatar from "./Avatar.jsx";
-import LiveMap, { RiderLegend } from "./LiveMap.jsx";
 import { formatDuration, formatRelativeTime } from "../lib/rideMath.js";
 import { isRiding, riderStatus, squadState } from "../lib/squadStatus.js";
 
@@ -85,16 +84,24 @@ function RiderRow({ r, rank, isMe, selected, onSelect, onCall, calling }) {
   );
 }
 
-// Every approved rider's position and the distance of their current ride,
-// ranked furthest first, so the squad can find and help each other.
-export default function SquadLive({ riderId, squad, destination = null, sosSpots = [] }) {
+// Every approved rider and the distance of their current ride, ranked
+// furthest first, so the squad can find and help each other. They're on the
+// ride map above; tapping one shows them there (`onPick(row)`).
+export default memo(function SquadLive({ riderId, squad, onPick }) {
   const { rows, offline, updatedAt } = squad;
   const [error, setError] = useState("");
   const [selectedId, setSelectedId] = useState(riderId);
   const [callingId, setCallingId] = useState(null);
   const [showOthers, setShowOthers] = useState(false);
 
-  const select = useCallback((id) => setSelectedId(id), []);
+  const select = useCallback(
+    (id) => {
+      setSelectedId(id);
+      const row = rows?.find((r) => r.riderId === id);
+      if (row) onPick?.(row);
+    },
+    [rows, onPick]
+  );
 
   async function call(r) {
     setCallingId(r.riderId);
@@ -115,7 +122,6 @@ export default function SquadLive({ riderId, squad, destination = null, sosSpots
 
   const onRoad = rows.filter(isRiding);
   const others = rows.filter((r) => !isRiding(r)); // last known spot, or no location yet
-  const located = rows.filter((r) => r.lat != null);
 
   return (
     <div className="card p-5">
@@ -126,21 +132,9 @@ export default function SquadLive({ riderId, squad, destination = null, sosSpots
         </p>
       </div>
 
-      {located.length > 0 || destination || sosSpots.length > 0 ? (
-        <>
-          <LiveMap
-            riders={located}
-            selectedId={selectedId}
-            onSelectRider={select}
-            destination={destination}
-            sosSpots={sosSpots}
-            height={260}
-          />
-          <RiderLegend />
-        </>
-      ) : (
+      {rows.length === 0 && (
         <p className="rounded-2xl bg-surface p-4 text-center text-sm text-muted">
-          Nobody's sharing a location yet. Riders appear here once they start a ride.
+          No squad mates yet.
         </p>
       )}
 
@@ -192,4 +186,4 @@ export default function SquadLive({ riderId, squad, destination = null, sosSpots
       )}
     </div>
   );
-}
+});

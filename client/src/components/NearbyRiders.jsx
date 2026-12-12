@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { haversineKm, formatRelativeTime } from "../lib/rideMath.js";
 import { riderStatus, squadState } from "../lib/squadStatus.js";
 
@@ -14,7 +15,7 @@ const GROUPS = [
 // Under the ride map: what the pin colours mean, as buttons that show or hide
 // those riders, then the riders themselves: active first, nearest first. Tap
 // one to see them on the map. `hidden` is the list of states switched off.
-export default function NearbyRiders({ riders, me, offline, updatedAt, hidden, onToggle, onPick }) {
+function NearbyRiders({ riders, me, offline, updatedAt, hidden, onToggle, onPick }) {
   const order = (r) => GROUPS.findIndex((g) => g.state === squadState(r));
   const rows = riders
     .filter((r) => !hidden.includes(squadState(r)))
@@ -73,3 +74,5 @@ export default function NearbyRiders({ riders, me, offline, updatedAt, hidden, o
     </div>
   );
 }
+
+export default memo(NearbyRiders);

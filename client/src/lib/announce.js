@@ -58,15 +58,27 @@ export function milestonePassed(fromKm, toKm, everyKm) {
   return steps(toKm) > steps(fromKm) ? Math.round(steps(toKm) * everyKm * 10) / 10 : null;
 }
 
-// Announces a milestone; `show(text)` puts it on screen.
-export async function announceMilestone(km, [lat, lng], show) {
-  const wait = new Promise((resolve) => setTimeout(() => resolve(null), PLACE_WAIT_MS));
-  const place = await Promise.race([api.placeName(lat, lng).catch(() => null), wait]);
-  const crossed = place ? `You have crossed ${place}. ` : "";
-  const text = `${crossed}Congratulations, you have completed ${kmText(km)} km!`;
+const PROGRESS_CHANNEL = { id: "ride-progress", name: "Ride progress", importance: 3 };
+
+// Says what riding from `fromKm` to `toKm` passed: the km completed (every
+// `kmEvery` km) and the place crossed (every `placeEvery` km), each set by
+// the admin, 0 = never. `show(text)` puts it on screen too.
+export async function announceProgress(fromKm, toKm, [lat, lng], { kmEvery, placeEvery }, show) {
+  const km = milestonePassed(fromKm, toKm, kmEvery);
+  const placeDue = milestonePassed(fromKm, toKm, placeEvery) != null;
+  if (km == null && !placeDue) return;
+  let place = null;
+  if (placeDue) {
+    const wait = new Promise((resolve) => setTimeout(() => resolve(null), PLACE_WAIT_MS));
+    place = await Promise.race([api.placeName(lat, lng).catch(() => null), wait]);
+  }
+  if (km == null && !place) return; // only a place was due, and no name came
+  const crossed = place ? `You have crossed ${place}.` : "";
+  const done = km != null ? `Congratulations, you have completed ${kmText(km)} km!` : "";
+  const text = [crossed, done].filter(Boolean).join(" ");
   show(text);
-  notifyOffScreen(`🎉 ${kmText(km)} km completed`, text, { id: "ride-progress", name: "Ride progress", importance: 3 });
-  speak(`${crossed}Congratulations, you have completed ${kmSpoken(km)}.`);
+  notifyOffScreen(km != null ? `🎉 ${kmText(km)} km completed` : `📍 ${place}`, text, PROGRESS_CHANNEL);
+  speak([crossed, km != null ? `Congratulations, you have completed ${kmSpoken(km)}.` : ""].filter(Boolean).join(" "));
 }
 
 export function announceFinish(km) {

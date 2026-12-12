@@ -50,6 +50,10 @@
 	<string>FC Ride Squad uses your location to record your ride, show you on the squad map, and send your position with an SOS.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
 	<string>Allow "Always" so your ride keeps recording when your phone is locked or you open another app.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>FC Ride Squad uses the microphone only when you tap Speak, to write your SOS note from your voice.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>FC Ride Squad turns what you say into the text of your SOS note.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>location</string>

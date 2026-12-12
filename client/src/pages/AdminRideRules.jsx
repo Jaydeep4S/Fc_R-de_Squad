@@ -53,6 +53,7 @@ export default function AdminRideRules() {
   const [speed, setSpeed] = useState(String(current.flagSpeedKmh));
   const [lap, setLap] = useState(String(current.lapKm));
   const [announce, setAnnounce] = useState(String(current.announceKm));
+  const [announcePlace, setAnnouncePlace] = useState(String(current.announcePlaceKm));
   // null = follow the default: re-check when the speed changes.
   const [recheckChoice, setRecheck] = useState(null);
   const [touched, setTouched] = useState(false);
@@ -70,6 +71,7 @@ export default function AdminRideRules() {
     setSpeed(String(current.flagSpeedKmh));
     setLap(String(current.lapKm));
     setAnnounce(String(current.announceKm));
+    setAnnouncePlace(String(current.announcePlaceKm));
   }, [current, touched]);
 
   const speedChanged = Number(speed) !== current.flagSpeedKmh;
@@ -85,6 +87,7 @@ export default function AdminRideRules() {
         flagSpeedKmh: Number(speed),
         lapKm: Number(lap),
         announceKm: Number(announce),
+        announcePlaceKm: Number(announcePlace),
         recheck,
       });
       storeSettings(data.settings);
@@ -166,11 +169,23 @@ export default function AdminRideRules() {
 
         <RuleField
           id="announce-km"
-          label="🔊 Announce progress every"
-          hint="While riding, riders hear the place they've crossed and the km they've completed. 0 turns it off."
+          label="🎉 Announce km completed every"
+          hint={'While riding, riders hear "Congratulations, you have completed 10 kilometres." 0 turns it off.'}
           unit="km"
           value={announce}
           onChange={edit(setAnnounce)}
+          presets={ANNOUNCE_PRESETS}
+          min={0}
+          max={100}
+        />
+
+        <RuleField
+          id="announce-place-km"
+          label="📍 Announce place crossed every"
+          hint={'While riding, riders hear "You have crossed Adajan." (needs internet for the name). 0 turns it off.'}
+          unit="km"
+          value={announcePlace}
+          onChange={edit(setAnnouncePlace)}
           presets={ANNOUNCE_PRESETS}
           min={0}
           max={100}

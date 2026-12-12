@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 import LapTable from "./LapTable.jsx";
 import { computeLaps } from "../lib/laps.js";
 import { useSettings } from "../lib/useSettings.js";
@@ -15,7 +15,7 @@ function loadPref() {
 
 // Speed for every km, or for every lap (the lap distance the admin set), with
 // a switch between the two.
-export default function Splits({ path, live = false }) {
+function Splits({ path, live = false }) {
   const { lapKm: adminLapKm } = useSettings();
   const [mode, setMode] = useState(loadPref);
   const sizes = adminLapKm === 1 ? [{ mode: "km", km: 1 }] : [{ mode: "km", km: 1 }, { mode: "lap", km: adminLapKm }];
@@ -52,3 +52,5 @@ export default function Splits({ path, live = false }) {
     </div>
   );
 }
+
+export default memo(Splits);
