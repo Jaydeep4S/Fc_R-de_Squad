@@ -300,6 +300,48 @@ export const api = {
     return handle(res);
   },
 
+  // Ranking for one race session (its id), or every race day together ("all"),
+  // optionally only the race days that started between `from` and `to`.
+  async getRacePerformance(raceId, from = null, to = null) {
+    const qs = new URLSearchParams({ race: raceId, ...(from ? { from } : {}), ...(to ? { to } : {}) });
+    const res = await fetch(`${BASE}/riders/performance?${qs}`);
+    return handle(res);
+  },
+
+  async getRaces() {
+    const res = await fetch(`${BASE}/race`);
+    return handle(res);
+  },
+
+  // Start a race now ({ name }), or schedule one ({ name, startsAt, endsAt }).
+  async adminCreateRace(body = {}) {
+    const res = await fetch(`${BASE}/race`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...authHeaders() },
+      body: JSON.stringify(body),
+    });
+    return handle(res);
+  },
+
+  async adminEndRace(id) {
+    const res = await fetch(`${BASE}/race/${encodeURIComponent(id)}/end`, { method: "POST", headers: authHeaders() });
+    return handle(res);
+  },
+
+  async adminUpdateRace(id, body) {
+    const res = await fetch(`${BASE}/race/${encodeURIComponent(id)}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", ...authHeaders() },
+      body: JSON.stringify(body),
+    });
+    return handle(res);
+  },
+
+  async adminDeleteRace(id) {
+    const res = await fetch(`${BASE}/race/${encodeURIComponent(id)}`, { method: "DELETE", headers: authHeaders() });
+    return handle(res);
+  },
+
   // Squad mates' live positions; the viewer must be an approved rider.
   async getSquadLive(riderId) {
     const res = await fetch(`${BASE}/riders/${riderId}/squad-live`);

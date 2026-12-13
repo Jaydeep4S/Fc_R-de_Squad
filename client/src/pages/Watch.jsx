@@ -4,6 +4,8 @@ import { api } from "../api.js";
 import LiveMap from "../components/LiveMap.jsx";
 import { riderStatus } from "../lib/squadStatus.js";
 import { useDestination } from "../lib/useDestination.js";
+import { useTodayRanks } from "../lib/useTodayRanks.js";
+import { medalFor } from "../lib/medals.js";
 
 const POLL_MS = 15000;
 
@@ -14,6 +16,11 @@ export default function Watch() {
   const [error, setError] = useState("");
   const [selectedId, setSelectedId] = useState(null);
   const destination = useDestination();
+  const ranks = useTodayRanks(data?.riders);
+  // Listed by performance: best placed first.
+  const listed = data
+    ? [...data.riders].sort((a, b) => (ranks.get(a.riderId)?.rank ?? Infinity) - (ranks.get(b.riderId)?.rank ?? Infinity))
+    : [];
 
   useEffect(() => {
     let alive = true;
@@ -62,20 +69,26 @@ export default function Watch() {
             </p>
           ) : (
             <ul className="mt-3 space-y-2">
-              {data.riders.map((r) => {
+              {listed.map((r) => {
                 const status = riderStatus(r);
+                const rank = ranks.get(r.riderId);
+                const medal = medalFor(rank?.rank);
                 return (
                   <li key={r.riderId}>
                     <button
                       type="button"
                       onClick={() => setSelectedId(r.riderId)}
-                      className={`card w-full p-3 text-left ${selectedId === r.riderId ? "ring-2 ring-primary" : ""}`}
+                      className={`card w-full p-3 text-left ${selectedId === r.riderId ? "ring-2 ring-primary" : medal ? medal.row : ""}`}
                     >
                       <span className="flex items-center gap-2 font-display text-sm font-bold text-ink">
+                        {rank && <span className="w-6 text-center">{medal ? medal.emoji : `#${rank.rank}`}</span>}
                         <span className={`h-2 w-2 rounded-full ${status.dot}`} />
                         {r.name} {r.bibNumber ? <span className="text-muted">#{r.bibNumber}</span> : null}
                       </span>
-                      <span className="text-xs text-muted">{status.label}</span>
+                      <span className="text-xs text-muted">
+                        {status.label}
+                        {rank && ` · ${rank.km.toFixed(1)} km ${rank.race ? "in the race" : "today"}`}
+                      </span>
                     </button>
                   </li>
                 );

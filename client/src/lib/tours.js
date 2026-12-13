@@ -46,8 +46,8 @@ export const TOURS = {
       {
         route: "/board",
         target: "performance-bar",
-        title: "Best performers 🏆",
-        body: "This bar stays at the bottom of every page, showing today's best performer and the overall leader. Tap it to pick a date range (a day, last 7 days, this month or all time) and see its records and full ranking.",
+        title: "Ranking 🏆",
+        body: "This button in the bottom corner opens the ranking: riders listed by performance, gold, silver and bronze first. During the cyclothon it shows LIVE while a race runs; pick a race day, all race days, or any date range.",
       },
       {
         route: "/rides",
@@ -127,8 +127,8 @@ export const TOURS = {
       },
       {
         target: "performance-bar",
-        title: "Best performers 🏆",
-        body: "Always at the bottom of the screen: today's best performer and the overall leader. Tap it to pick a date range and see its records and full ranking.",
+        title: "Ranking 🏆",
+        body: "Always in the bottom corner: tap it for riders listed by performance, gold, silver and bronze first. On the map, every pin shows initials and rank, and riders on the road ride a bicycle.",
       },
       {
         target: "navbar-help",
@@ -234,8 +234,8 @@ export const TOURS = {
       {
         route: "/admin/dashboard",
         target: "performance-bar",
-        title: "Best performers 🏆",
-        body: "On every page: today's best performer and the overall leader. Tap it to check records and rankings for any date range.",
+        title: "Ranking 🏆",
+        body: "On every page: riders listed by performance. Start and end each day's race in Race Control 🏁; while it runs, only km ridden inside it count.",
       },
       {
         route: "/admin/dashboard",

@@ -100,6 +100,18 @@ create table if not exists public.destinations (
 );
 create index if not exists idx_destinations_active on public.destinations ("createdAt") where "clearedAt" is null;
 
+-- Race sessions: when the admin starts and ends the race on each day of the
+-- cyclothon. "endsAt" is null while the race runs with no end set.
+create table if not exists public.race_sessions (
+  id text primary key,
+  name text not null,
+  "startsAt" text not null,
+  "endsAt" text,
+  "createdBy" text,
+  "createdAt" text not null
+);
+create index if not exists idx_race_sessions_starts on public.race_sessions ("startsAt");
+
 -- Riders the main admin has marked as admins. They log in with their mobile
 -- number and date of birth.
 create table if not exists public.admin_roles (
@@ -173,13 +185,14 @@ alter table public.destinations enable row level security;
 alter table public.admin_roles enable row level security;
 alter table public.ride_reactions enable row level security;
 alter table public.viewers enable row level security;
+alter table public.race_sessions enable row level security;
 
 revoke all on public.riders, public.rides, public.locations, public.alerts,
   public.counters, public.audit_logs, public.messages, public.destinations, public.admin_roles,
-  public.ride_reactions, public.viewers from anon, authenticated;
+  public.ride_reactions, public.viewers, public.race_sessions from anon, authenticated;
 grant all on public.riders, public.rides, public.locations, public.alerts,
   public.counters, public.audit_logs, public.messages, public.destinations, public.admin_roles,
-  public.ride_reactions, public.viewers to service_role;
+  public.ride_reactions, public.viewers, public.race_sessions to service_role;
 revoke all on function public.next_bib_number() from public, anon, authenticated;
 grant execute on function public.next_bib_number() to service_role;
 revoke all on function public.save_location_points(jsonb, text) from public, anon, authenticated;

@@ -3,6 +3,14 @@ import { api } from "../api.js";
 import Avatar from "./Avatar.jsx";
 import { formatDuration, formatRelativeTime } from "../lib/rideMath.js";
 import { isRiding, riderStatus, squadState } from "../lib/squadStatus.js";
+import { medalFor } from "../lib/medals.js";
+
+const NO_RANKS = new Map();
+
+// Best placed today first; riders with no km today after them, as they were.
+function byRank(rows, ranks) {
+  return [...rows].sort((a, b) => (ranks.get(a.riderId)?.rank ?? Infinity) - (ranks.get(b.riderId)?.rank ?? Infinity));
+}
 
 function directionsUrl(r) {
   return `https://www.google.com/maps/dir/?api=1&destination=${r.lat},${r.lng}`;
@@ -11,17 +19,21 @@ function directionsUrl(r) {
 function RiderRow({ r, rank, isMe, selected, onSelect, onCall, calling }) {
   const state = squadState(r);
   const riding = isRiding(r);
+  const medal = medalFor(rank?.rank);
   return (
     <div
       className={`flex items-center gap-2 rounded-2xl p-2.5 transition ${
-        isMe ? "bg-primary/10" : selected ? "bg-surface ring-2 ring-primary" : "bg-surface/60"
+        selected && !isMe ? "bg-surface ring-2 ring-primary" : medal ? medal.row : isMe ? "bg-primary/10" : "bg-surface/60"
       }`}
     >
-      {rank != null && (
-        <span className="w-6 flex-shrink-0 text-center font-display text-sm font-extrabold text-muted">
-          {["🥇", "🥈", "🥉"][rank - 1] || `#${rank}`}
-        </span>
-      )}
+      <span
+        title={rank ? `${medal ? `${medal.name}: ` : ""}#${rank.rank} ${rank.race ? "in the race" : "today"}` : "No km yet"}
+        className={`flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-full font-display text-xs font-extrabold ${
+          medal ? medal.badge : rank ? "bg-night text-white" : "bg-surface text-muted"
+        }`}
+      >
+        {medal ? medal.emoji : rank ? rank.rank : "–"}
+      </span>
       <button onClick={() => onSelect(r.riderId)} className="flex min-w-0 flex-1 items-center gap-2.5 text-left">
         <Avatar src={api.photoUrl(r.riderId)} name={r.name} size={10} />
         <span className="min-w-0 flex-1">
@@ -30,9 +42,9 @@ function RiderRow({ r, rank, isMe, selected, onSelect, onCall, calling }) {
               {r.name}
               {isMe && <span className="ml-1 text-xs font-extrabold text-primary">(you)</span>}
             </span>
-            {riding && (
-              <span className="flex-shrink-0 font-display text-sm font-extrabold text-primary">
-                {r.rideKm.toFixed(1)} km
+            {rank && (
+              <span className="flex-shrink-0 font-display text-sm font-extrabold text-primary" title={rank.race ? "Km in the race" : "Km today"}>
+                {rank.km.toFixed(1)} km
               </span>
             )}
           </span>
@@ -47,7 +59,7 @@ function RiderRow({ r, rank, isMe, selected, onSelect, onCall, calling }) {
               {state === "lost"
                 ? `No internet · seen ${formatRelativeTime(r.recordedAt)}`
                 : riding
-                ? `${formatDuration(r.rideSeconds)} · ${r.rideAvgKmh.toFixed(1)} km/h`
+                ? `this ride ${r.rideKm.toFixed(1)} km · ${formatDuration(r.rideSeconds)} · ${r.rideAvgKmh.toFixed(1)} km/h`
                 : r.recordedAt
                   ? `${r.fromLastRide ? "last ride ended" : "seen"} ${formatRelativeTime(r.recordedAt)}`
                   : "no location yet"}
@@ -84,10 +96,11 @@ function RiderRow({ r, rank, isMe, selected, onSelect, onCall, calling }) {
   );
 }
 
-// Every approved rider and the distance of their current ride, ranked
-// furthest first, so the squad can find and help each other. They're on the
-// ride map above; tapping one shows them there (`onPick(row)`).
-export default memo(function SquadLive({ riderId, squad, onPick }) {
+// Every approved rider, listed by today's performance (km today, ride in
+// progress included; `ranks` from useTodayRanks), so the squad can find and
+// help each other. They're on the ride map above; tapping one shows them
+// there (`onPick(row)`).
+export default memo(function SquadLive({ riderId, squad, ranks = NO_RANKS, onPick }) {
   const { rows, offline, updatedAt } = squad;
   const [error, setError] = useState("");
   const [selectedId, setSelectedId] = useState(riderId);
@@ -120,8 +133,9 @@ export default memo(function SquadLive({ riderId, squad, onPick }) {
     return squad.error ? <p className="text-center text-sm text-muted">{squad.error}</p> : null;
   }
 
-  const onRoad = rows.filter(isRiding);
-  const others = rows.filter((r) => !isRiding(r)); // last known spot, or no location yet
+  const onRoad = byRank(rows.filter(isRiding), ranks);
+  const raceOn = [...ranks.values()].some((r) => r.race);
+  const others = byRank(rows.filter((r) => !isRiding(r)), ranks); // last known spot, or no location yet
 
   return (
     <div className="card p-5">
@@ -143,14 +157,14 @@ export default memo(function SquadLive({ riderId, squad, onPick }) {
       {onRoad.length > 0 && (
         <>
           <p className="mb-2 mt-4 text-xs font-bold uppercase tracking-wide text-muted">
-            Riding now · most km this ride first
+            Riding now · {raceOn ? "best in the race first" : "best performance today first"}
           </p>
           <div className="space-y-2">
-            {onRoad.map((r, i) => (
+            {onRoad.map((r) => (
               <RiderRow
                 key={r.riderId}
                 r={r}
-                rank={i + 1}
+                rank={ranks.get(r.riderId)}
                 isMe={r.riderId === riderId}
                 selected={r.riderId === selectedId}
                 onSelect={select}
@@ -173,6 +187,7 @@ export default memo(function SquadLive({ riderId, squad, onPick }) {
                 <RiderRow
                   key={r.riderId}
                   r={r}
+                  rank={ranks.get(r.riderId)}
                   isMe={r.riderId === riderId}
                   selected={r.riderId === selectedId}
                   onSelect={select}

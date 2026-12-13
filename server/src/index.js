@@ -12,6 +12,7 @@ import alertsRouter from "./routes/alerts.js";
 import destinationRouter from "./routes/destination.js";
 import settingsRouter from "./routes/settings.js";
 import placesRouter from "./routes/places.js";
+import raceRouter from "./routes/race.js";
 import { adminViewersRouter, watchRouter } from "./routes/viewers.js";
 
 const requiredEnv = ["SUPABASE_URL", "ADMIN_USERNAME", "ADMIN_PASSWORD", "JWT_SECRET"];
@@ -45,6 +46,7 @@ app.use("/api/alerts", alertsRouter);
 app.use("/api/destination", destinationRouter);
 app.use("/api/settings", settingsRouter);
 app.use("/api/places", placesRouter);
+app.use("/api/race", raceRouter);
 app.use("/api/watch", watchRouter);
 
 // In production, serve the built React app (client/dist) from this same server

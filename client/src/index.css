@@ -67,6 +67,94 @@ body {
   box-shadow: 0 0 0 4px rgba(13, 148, 136, 0.35), 0 2px 8px rgba(15, 23, 42, 0.4);
 }
 
+/* Today's top three: a gold, silver or bronze ring round the pin. */
+.rider-pin { position: relative; }
+.rider-pin--gold { border: 3px solid #f5b301; }
+.rider-pin--silver { border: 3px solid #b8c2cf; }
+.rider-pin--bronze { border: 3px solid #d9883f; }
+
+/* The rider's place today, on the corner of a round pin. */
+.rank-badge {
+  position: absolute;
+  top: -7px;
+  right: -9px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 9999px;
+  border: 1.5px solid #fff;
+  background: #0f172a;
+  color: #fff;
+  font-size: 10px;
+  line-height: 14px;
+  text-align: center;
+  text-shadow: none;
+}
+.rank-badge--gold { background: #f5b301; color: #422006; }
+.rank-badge--silver { background: #b8c2cf; color: #0f172a; }
+.rank-badge--bronze { background: #d9883f; color: #431407; }
+
+/* A rider out on the road: a cyclist with rank and initials underneath. */
+.bike-pin {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  filter: drop-shadow(0 2px 3px rgba(15, 23, 42, 0.45));
+}
+.bike-pin__bike {
+  height: 33px;
+  transition: transform 0.3s ease;
+}
+.bike-pin__bike svg {
+  animation: bike-bob 0.9s ease-in-out infinite;
+}
+.bike-pin--selected .bike-pin__bike svg {
+  transform-origin: 50% 100%;
+  animation: bike-bob-big 0.9s ease-in-out infinite;
+}
+.rank-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-top: 1px;
+  padding: 1px 6px 1px 2px;
+  border-radius: 9999px;
+  border: 1.5px solid #fff;
+  background: #0f172a;
+  color: #fff;
+  font-family: "Baloo 2", sans-serif;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 14px;
+  white-space: nowrap;
+}
+.rank-tag:not(:has(b)) { padding-left: 6px; }
+.rank-tag b {
+  min-width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.25);
+  font-size: 10px;
+  text-align: center;
+}
+.rank-tag--gold { background: #f5b301; color: #422006; }
+.rank-tag--silver { background: #b8c2cf; color: #0f172a; }
+.rank-tag--bronze { background: #d9883f; color: #431407; }
+.bike-pin--selected .rank-tag { outline: 3px solid rgba(13, 148, 136, 0.45); }
+
+@keyframes bike-bob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-1.5px); }
+}
+@keyframes bike-bob-big {
+  0%, 100% { transform: translateY(0) scale(1.15); }
+  50% { transform: translateY(-1.5px) scale(1.15); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bike-pin__bike svg { animation: none; }
+  .bike-pin--selected .bike-pin__bike svg { animation: none; transform: scale(1.15); }
+}
+
 /* "You", above the rider's own pin on their ride map. */
 .leaflet-tooltip.me-label {
   padding: 1px 7px;

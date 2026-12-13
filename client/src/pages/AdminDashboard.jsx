@@ -18,6 +18,7 @@ const TABS = [
 
 const TOOL_LINKS = [
   { to: "/admin/live", label: "Live Map", short: "Live", icon: "🛰️", tone: "bg-night text-white hover:opacity-90" },
+  { to: "/admin/race", label: "Race Control", short: "Race", icon: "🏁", tone: "bg-emerald-100 text-emerald-800 hover:bg-emerald-200" },
   { to: "/admin/destination", label: "Destination", short: "Destination", icon: "📍", tone: "bg-amber-100 text-amber-800 hover:bg-amber-200" },
   { to: "/admin/help", label: "Help Desk", short: "Help", icon: "🆘", tone: "bg-red-600 text-white hover:opacity-90" },
   { to: "/admin/messages", label: "Bulk Message", short: "Message", icon: "📢", tone: "bg-primary/10 text-primary hover:bg-primary/20" },

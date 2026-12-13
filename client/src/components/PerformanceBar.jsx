@@ -1,39 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
-import { api } from "../api.js";
 import PerformancePanel from "./PerformancePanel.jsx";
-import { localDayRange, toDateInput } from "../lib/rideMath.js";
+import { useTodayRace } from "../lib/useTodayRanks.js";
 
-const POLL_MS = 60000;
-
-function shortName(name) {
-  return name.split(" ")[0];
-}
-
-// Pinned to the bottom of every page: today's best performer and the overall
-// leader. Tap to open the full panel with any date, records and rankings.
+// A small button in the bottom corner of every page: tap it for the rankings,
+// names listed by performance. While a race is on it says so.
 export default function PerformanceBar() {
-  const [summary, setSummary] = useState(null);
   const [open, setOpen] = useState(false);
   const { pathname } = useLocation();
   const closeRef = useRef(null);
-
-  useEffect(() => {
-    let alive = true;
-    const load = () => {
-      const { from, to } = localDayRange(toDateInput());
-      api
-        .getPerformance(from, to)
-        .then((d) => alive && setSummary({ day: d.day.ranking[0] || null, overall: d.overall.ranking[0] || null }))
-        .catch(() => {});
-    };
-    load();
-    const interval = setInterval(load, POLL_MS);
-    return () => {
-      alive = false;
-      clearInterval(interval);
-    };
-  }, []);
+  const race = useTodayRace();
 
   // Close the panel when the page changes; Esc closes it too.
   useEffect(() => setOpen(false), [pathname]);
@@ -50,25 +26,23 @@ export default function PerformanceBar() {
       <button
         data-tour="performance-bar"
         onClick={() => setOpen(true)}
-        aria-label="Open best performers"
-        className="safe-bottom-bar fixed inset-x-3 z-30 mx-auto flex max-w-xl items-center gap-2 rounded-2xl bg-night px-3 py-2.5 text-left text-white shadow-soft transition active:scale-[0.99]"
+        aria-label={race?.live ? `Race live: ${race.name}. Open rankings` : "Open rankings"}
+        className="safe-bottom-bar fixed right-3 z-30 flex items-center gap-1.5 rounded-full bg-night/90 px-3 py-2 text-sm font-bold text-white shadow-soft backdrop-blur transition active:scale-95"
       >
-        <span className="text-xl">🏆</span>
-        <span className="grid min-w-0 flex-1 grid-cols-2 gap-2">
-          <span className="min-w-0">
-            <span className="block text-[10px] font-bold uppercase tracking-wide text-white/60">Today's best</span>
-            <span className="block truncate font-display text-sm font-bold">
-              {summary?.day ? `${shortName(summary.day.name)} · ${summary.day.km.toFixed(1)} km` : "No rides yet"}
+        {race?.live ? (
+          <>
+            <span className="relative flex h-2.5 w-2.5">
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-red-400 opacity-75 motion-reduce:animate-none" />
+              <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-red-500" />
             </span>
-          </span>
-          <span className="min-w-0 border-l border-white/15 pl-2">
-            <span className="block text-[10px] font-bold uppercase tracking-wide text-white/60">Overall</span>
-            <span className="block truncate font-display text-sm font-bold">
-              {summary?.overall ? `${shortName(summary.overall.name)} · ${summary.overall.km.toFixed(1)} km` : "—"}
-            </span>
-          </span>
-        </span>
-        <span className="flex-shrink-0 text-white/60">▲</span>
+            <span className="max-w-[9rem] truncate">LIVE · {race.name}</span>
+          </>
+        ) : (
+          <>
+            <span>🏆</span>
+            <span>Ranking</span>
+          </>
+        )}
       </button>
 
       {open && (
@@ -82,7 +56,7 @@ export default function PerformanceBar() {
           >
             <div className="mb-4 flex items-center justify-between gap-3">
               <h2 id="performance-title" className="font-display text-xl font-extrabold text-ink">
-                🏆 Best performers
+                🏆 Ranking
               </h2>
               <button
                 ref={closeRef}

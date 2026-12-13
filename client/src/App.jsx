@@ -25,6 +25,7 @@ const SquadRides = lazy(() => import("./pages/SquadRides.jsx"));
 const AdminViewers = lazy(() => import("./pages/AdminViewers.jsx"));
 const Watch = lazy(() => import("./pages/Watch.jsx"));
 const AdminDestination = lazy(() => import("./pages/AdminDestination.jsx"));
+const AdminRace = lazy(() => import("./pages/AdminRace.jsx"));
 
 const pageLoading = <p className="py-16 text-center text-sm text-muted">Loading…</p>;
 
@@ -57,6 +58,7 @@ export default function App() {
         <Route path="/admin/messages" element={<AdminMessages />} />
         <Route path="/admin/audit" element={<AdminAuditLog />} />
         <Route path="/admin/destination" element={<AdminDestination />} />
+        <Route path="/admin/race" element={<AdminRace />} />
         <Route path="/admin/viewers" element={<AdminViewers />} />
         <Route path="/feed" element={<SquadRides />} />
         <Route path="/admin/rules" element={<AdminRideRules />} />
@@ -64,8 +66,8 @@ export default function App() {
         <Route path="/rides/:riderId" element={<TrackRide />} />
       </Routes>
       </Suspense>
-      {/* Room so the performance bar never covers the end of a page. */}
-      <div aria-hidden className="h-24" style={{ marginBottom: "env(safe-area-inset-bottom, 0px)" }} />
+      {/* Room so the ranking button never covers the end of a page. */}
+      <div aria-hidden className="h-16" style={{ marginBottom: "env(safe-area-inset-bottom, 0px)" }} />
       <PerformanceBar />
     </TourProvider>
   );

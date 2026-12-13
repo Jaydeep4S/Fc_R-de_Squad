@@ -1,9 +1,9 @@
 import { useEffect, useRef } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import { initials } from "./Avatar.jsx";
-import { addDestinationPin, addSosPin, escapeHtml } from "../lib/mapPins.js";
-import { riderStatus } from "../lib/squadStatus.js";
+import { addDestinationPin, addSosPin, escapeHtml, rankLine, riderPinIcon, syncRiderMarkers } from "../lib/mapPins.js";
+import { isRiding, riderStatus } from "../lib/squadStatus.js";
+import { useTodayRanks } from "../lib/useTodayRanks.js";
 
 // Shown under a map: what the pin colours mean.
 export function RiderLegend() {
@@ -12,21 +12,10 @@ export function RiderLegend() {
       <span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-full bg-emerald-500" /> Riding now</span>
       <span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-full bg-amber-500" /> No internet (last known spot)</span>
       <span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-full bg-slate-400" /> Not riding (last seen)</span>
+      <span className="flex items-center gap-1">🚴 On a ride</span>
+      <span className="flex items-center gap-1">🥇🥈🥉 Today's top 3 (number = rank by km today)</span>
     </div>
   );
-}
-
-// A round pin showing the rider's initials, coloured by how fresh their
-// location is. The selected rider (or "you" on a rider's own map) is larger.
-export function riderIcon(r, color, isSelected) {
-  const size = isSelected ? 38 : 30;
-  return L.divIcon({
-    className: "",
-    iconSize: [size, size],
-    iconAnchor: [size / 2, size / 2],
-    tooltipAnchor: [0, -size / 2],
-    html: `<div class="rider-pin${isSelected ? " rider-pin--selected" : ""}" style="background:${color};width:${size}px;height:${size}px">${escapeHtml(initials(r.name) || "?")}</div>`,
-  });
 }
 
 export default function LiveMap({ riders, trail, selectedId, onSelectRider, destination = null, sosSpots = [], height = 420 }) {
@@ -39,6 +28,8 @@ export default function LiveMap({ riders, trail, selectedId, onSelectRider, dest
   const hasFitOnceRef = useRef(false);
   const hasFitDestRef = useRef(false);
   const framedSosRef = useRef(new Set());
+  const markersRef = useRef(new Map());
+  const ranks = useTodayRanks(riders);
 
   useEffect(() => {
     const map = L.map(containerRef.current, { attributionControl: false });
@@ -64,23 +55,22 @@ export default function LiveMap({ riders, trail, selectedId, onSelectRider, dest
     const layer = markersLayerRef.current;
     if (!map || !layer) return;
 
-    layer.clearLayers();
     const trackedRiders = riders.filter((r) => r.lat != null && r.lng != null);
-
     const bounds = destination ? [[destination.lat, destination.lng]] : [];
-    for (const r of trackedRiders) {
+    syncRiderMarkers(layer, markersRef.current, trackedRiders, (r, facingLeft) => {
       const status = riderStatus(r);
-      const color = status.color;
       const isSelected = r.riderId === selectedId;
-      const marker = L.marker([r.lat, r.lng], {
-        icon: riderIcon(r, color, isSelected),
-        zIndexOffset: isSelected ? 1000 : r.onRoad ? 200 : 0, // riders on the road above idle ones
+      const rank = ranks.get(r.riderId);
+      return {
+        icon: riderPinIcon({ name: r.name, color: status.color, rank: rank?.rank, riding: isRiding(r), selected: isSelected, facingLeft }),
+        // Selected on top, then riders on the road (better ranked higher), then idle ones.
+        zIndexOffset: isSelected ? 1000 : (r.onRoad ? 200 : 0) + (rank ? 100 - Math.min(rank.rank, 99) : 0),
         title: r.name,
-      }).addTo(layer);
-      marker.bindTooltip(`<b>${escapeHtml(r.name)}</b><br>${escapeHtml(status.label)}`, { direction: "top" });
-      marker.on("click", () => onSelectRider?.(r.riderId));
-      bounds.push([r.lat, r.lng]);
-    }
+        tooltip: `<b>${escapeHtml(r.name)}</b><br>${escapeHtml(status.label)}${rankLine(rank)}`,
+        onClick: () => onSelectRider?.(r.riderId),
+      };
+    });
+    for (const r of trackedRiders) bounds.push([r.lat, r.lng]);
 
     const activeSos = sosSpots.filter((s) => s.active);
     for (const s of activeSos) bounds.push([s.lat, s.lng]);
@@ -95,7 +85,7 @@ export default function LiveMap({ riders, trail, selectedId, onSelectRider, dest
       if (destination) hasFitDestRef.current = true;
       for (const s of activeSos) framedSosRef.current.add(s.id);
     }
-  }, [riders, selectedId, onSelectRider, destination, sosSpots]);
+  }, [riders, ranks, selectedId, onSelectRider, destination, sosSpots]);
 
   useEffect(() => {
     const layer = destLayerRef.current;

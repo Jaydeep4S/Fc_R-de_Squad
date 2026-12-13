@@ -141,14 +141,17 @@ router.get("/:id/squad-live", asyncHandler(async (req, res) => {
 
 // Best performers for a date range [from, to), and overall up to `to`. The
 // client sends the range boundaries in its own time zone; leaving out `from`
-// means "since the very first ride".
+// means "since the very first ride". `race` (a race session id, or "all")
+// ranks that race instead: only km ridden between its start and end ("all":
+// every race day that started between `from` and `to`, both optional).
 router.get("/performance", asyncHandler(async (req, res) => {
+  const raceId = req.query.race ? String(req.query.race) : null;
   const from = req.query.from ? new Date(String(req.query.from)) : new Date(0);
-  const to = new Date(String(req.query.to || ""));
+  const to = raceId && !req.query.to ? new Date() : new Date(String(req.query.to || ""));
   if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime()) || to <= from) {
     return res.status(400).json({ error: "Pick a valid date range." });
   }
-  res.json(await performanceFor(from.toISOString(), to.toISOString()));
+  res.json(await performanceFor(from.toISOString(), to.toISOString(), { raceId }));
 }));
 
 router.get("/board", asyncHandler(async (_req, res) => {

@@ -1,9 +1,8 @@
 import { memo, useEffect, useRef, useState } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import { riderIcon } from "./LiveMap.jsx";
-import { addDestinationPin, addSosPin, escapeHtml } from "../lib/mapPins.js";
-import { riderStatus, squadState } from "../lib/squadStatus.js";
+import { addDestinationPin, addSosPin, escapeHtml, rankLine, riderPinIcon, syncRiderMarkers } from "../lib/mapPins.js";
+import { isRiding, riderStatus, squadState } from "../lib/squadStatus.js";
 import { formatRelativeTime } from "../lib/rideMath.js";
 import { isBreakPoint, isEstimatedPoint } from "../lib/rideMath.js";
 
@@ -12,11 +11,13 @@ const END_STYLE = { radius: 7, color: "#0f172a", weight: 2, fillColor: "#ef4444"
 
 const OLD_FIX_MS = 2 * 60 * 1000; // after this, our own pin says how old it is
 const NOBODY = [];
+const NO_RANKS = new Map();
 
 // `me` ({ lat, lng, accuracy, at, name }) is this phone's own position and `squad`
 // the other riders, shown on the rider's own ride map. The map follows
 // `me` until the rider moves it; "My location" follows again. `focus`
-// ({ lat, lng }) moves the map to a spot.
+// ({ lat, lng }) moves the map to a spot. `ranks` (Map riderId -> { rank, km })
+// puts everyone's place today on their pin; `myId` finds ours in it.
 function RideMap({
   points = [],
   height = 260,
@@ -25,6 +26,8 @@ function RideMap({
   sosSpots = [],
   me = null,
   squad = NOBODY,
+  ranks = NO_RANKS,
+  myId = null,
   focus = null,
   onLocate = null,
   onFullScreen = null,
@@ -36,6 +39,8 @@ function RideMap({
   const sosLayerRef = useRef(null);
   const squadLayerRef = useRef(null);
   const meLayerRef = useRef(null);
+  const squadMarkersRef = useRef(new Map());
+  const meFacingRef = useRef({ left: false, lng: null });
   const followRef = useRef(true);
   const framedMeRef = useRef(false);
   const [following, setFollowingState] = useState(true);
@@ -161,19 +166,18 @@ function RideMap({
   useEffect(() => {
     const layer = squadLayerRef.current;
     if (!layer) return;
-    layer.clearLayers();
-    for (const r of squad) {
+    syncRiderMarkers(layer, squadMarkersRef.current, squad, (r, facingLeft) => {
       const status = riderStatus(r);
-      L.marker([r.lat, r.lng], {
-        icon: riderIcon(r, status.color, false),
-        // Active riders on top of inactive ones.
-        zIndexOffset: { live: 400, lost: 200 }[squadState(r)] ?? 0,
+      const rank = ranks.get(r.riderId);
+      return {
+        icon: riderPinIcon({ name: r.name, color: status.color, rank: rank?.rank, riding: isRiding(r), facingLeft }),
+        // Active riders on top of inactive ones, better ranked higher.
+        zIndexOffset: ({ live: 400, lost: 200 }[squadState(r)] ?? 0) + (rank ? 100 - Math.min(rank.rank, 99) : 0),
         title: r.name,
-      })
-        .bindTooltip(`<b>${escapeHtml(r.name)}</b><br>${escapeHtml(status.label)}`, { direction: "top" })
-        .addTo(layer);
-    }
-  }, [squad, tick]);
+        tooltip: `<b>${escapeHtml(r.name)}</b><br>${escapeHtml(status.label)}${rankLine(rank)}`,
+      };
+    });
+  }, [squad, ranks, tick]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -184,11 +188,18 @@ function RideMap({
     const spot = [me.lat, me.lng];
     const old = Date.now() - me.at > OLD_FIX_MS;
     const color = live ? "#10b981" : "#94a3b8"; // riding or not, like everyone else's pin
+    // Face the way we're heading, once we've moved enough to tell.
+    const facing = meFacingRef.current;
+    if (facing.lng == null) facing.lng = me.lng;
+    else if (Math.abs(me.lng - facing.lng) > 0.00003) {
+      facing.left = me.lng < facing.lng;
+      facing.lng = me.lng;
+    }
     if (!old && me.accuracy > 15) {
       L.circle(spot, { radius: me.accuracy, color: "#2563eb", weight: 1, opacity: 0.4, fillOpacity: 0.12, interactive: false }).addTo(layer);
     }
     L.marker(spot, {
-      icon: riderIcon({ name: me.name || "You" }, color, true),
+      icon: riderPinIcon({ name: me.name || "You", color, rank: ranks.get(myId)?.rank, riding: live, selected: true, facingLeft: facing.left }),
       zIndexOffset: 1500,
       title: "You",
     })
@@ -198,7 +209,7 @@ function RideMap({
       map.setView(spot, framedMeRef.current ? map.getZoom() : 16);
       framedMeRef.current = true;
     }
-  }, [me, live, tick, following]);
+  }, [me, live, tick, following, ranks, myId]);
 
   useEffect(() => {
     if (!focus || !mapRef.current) return;

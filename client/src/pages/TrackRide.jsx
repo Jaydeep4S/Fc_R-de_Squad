@@ -18,6 +18,7 @@ import { useDestination } from "../lib/useDestination.js";
 import { useSosSpots } from "../lib/useSosSpots.js";
 import { useMyPosition } from "../lib/useMyPosition.js";
 import { useSquadLive } from "../lib/useSquadLive.js";
+import { useTodayRanks } from "../lib/useTodayRanks.js";
 import { squadState } from "../lib/squadStatus.js";
 import { useWakeLock } from "../lib/useWakeLock.js";
 import { watchRideLocation } from "../lib/rideGps.js";
@@ -413,11 +414,13 @@ export default function TrackRide() {
       ...squad,
       rows: squad.rows.map((r) =>
         r.riderId === riderId
-          ? { ...r, lat: rideFix.lat, lng: rideFix.lng, recordedAt: new Date(rideFix.at).toISOString(), onRoad: true, fromLastRide: false }
+          ? { ...r, lat: rideFix.lat, lng: rideFix.lng, recordedAt: new Date(rideFix.at).toISOString(), onRoad: true, fromLastRide: false, rideKm: distanceKm }
           : r
       ),
     };
-  }, [squad, tracking, rideFix, riderId]);
+  }, [squad, tracking, rideFix, riderId, distanceKm]);
+  // Everyone's place by today's km, for the map pins and the squad list.
+  const ranks = useTodayRanks(squadForMap.rows);
   const manuallyPaused = tracking && !!pause && !pause.resumedAt;
   // The app records with the screen off; a browser needs the screen kept on.
   const wakeLock = useWakeLock(tracking && !manuallyPaused && !isNativeApp());
@@ -929,6 +932,8 @@ export default function TrackRide() {
             sosSpots={sosSpots}
             me={meOnMap}
             squad={shownMates}
+            ranks={ranks}
+            myId={riderId}
             focus={mapFocus}
             onLocate={locate}
           />
@@ -1158,7 +1163,7 @@ export default function TrackRide() {
 
         {rider?.status === "approved" ? (
           <div data-tour="tracker-squad">
-            <SquadLive riderId={riderId} squad={squadForMap} onPick={focusRider} />
+            <SquadLive riderId={riderId} squad={squadForMap} ranks={ranks} onPick={focusRider} />
           </div>
         ) : rider ? (
           <div className="card p-5 text-center text-sm text-muted">
