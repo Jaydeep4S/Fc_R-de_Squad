@@ -7,6 +7,8 @@ import StatBlock from "../components/StatBlock.jsx";
 import RideHistoryList from "../components/RideHistoryList.jsx";
 import DateRangeFilter from "../components/DateRangeFilter.jsx";
 import SquadLive from "../components/SquadLive.jsx";
+import DirectionsCard, { RouteEnds, RouteSheet } from "../components/DirectionsCard.jsx";
+import { useDirections } from "../lib/useDirections.js";
 import { announceFinish, announceProgress, isVoiceOn, primeVoice, setVoiceOn } from "../lib/announce.js";
 import { useFullScreen } from "../lib/useFullScreen.js";
 import { useSettings } from "../lib/useSettings.js";
@@ -400,6 +402,32 @@ export default function TrackRide() {
     setMapFocus({ lat: r.lat, lng: r.lng });
     mapCardRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }, []);
+  // Tapping a squad mate on the map shows the ways to them, full screen: the
+  // small map has no room for it. Start then gives live directions.
+  const [wayToId, setWayToId] = useState(null);
+  const [going, setGoing] = useState(false);
+  const wayTo = useMemo(() => squadMates.find((r) => r.riderId === wayToId) || null, [squadMates, wayToId]);
+  const { directions, pick: pickRoute } = useDirections(wayTo && myFix, wayTo, going);
+  const choosingRoute = full.on && !!wayTo && !going;
+  const startDirections = useCallback(
+    (r) => {
+      setWayToId(r.riderId);
+      setGoing(false);
+      if (!myFix) locate(); // asks for location if it isn't on yet
+      if (!full.on) full.open();
+    },
+    [myFix, locate, full.on, full.open]
+  );
+  const stopDirections = useCallback(() => {
+    setWayToId(null);
+    setGoing(false);
+  }, []);
+  // Leaving full screen while still choosing a route drops it.
+  const wasFullRef = useRef(false);
+  useEffect(() => {
+    if (wasFullRef.current && !full.on && !going) stopDirections();
+    wasFullRef.current = full.on;
+  }, [full.on, going, stopDirections]);
   // Ending the ride from full screen shows the saved ride on the page.
   const wasTrackingRef = useRef(tracking);
   useEffect(() => {
@@ -922,7 +950,7 @@ export default function TrackRide() {
             className={full.on ? "fixed inset-0 z-40 flex flex-col bg-white" : ""}
             style={full.on ? { paddingTop: "env(safe-area-inset-top, 0px)", paddingBottom: "env(safe-area-inset-bottom, 0px)" } : undefined}
           >
-          <div className={full.on ? "min-h-0 flex-1" : ""}>
+          <div className={`relative ${full.on ? "min-h-0 flex-1" : ""}`}>
           <RideMap
             points={points}
             live={tracking}
@@ -935,10 +963,28 @@ export default function TrackRide() {
             ranks={ranks}
             myId={riderId}
             focus={mapFocus}
+            directions={directions}
+            onPickRider={startDirections}
+            onPickRoute={pickRoute}
+            zoomButtons={!choosingRoute}
             onLocate={locate}
           />
+          {choosingRoute && <RouteEnds target={wayTo} located={!!myFix} />}
+          {wayTo && going && (
+            <DirectionsCard target={wayTo} directions={directions} denied={locationDenied} onStop={stopDirections} />
+          )}
           </div>
-          {full.on && (
+          {choosingRoute && (
+            <RouteSheet
+              target={wayTo}
+              directions={directions}
+              denied={locationDenied}
+              onPick={pickRoute}
+              onStart={() => setGoing(true)}
+              onClose={stopDirections}
+            />
+          )}
+          {full.on && !choosingRoute && (
             <div className="p-3">
               {milestone && <p className="mb-2 rounded-2xl bg-primary/10 p-2 text-center text-sm font-bold text-primary">🎉 {milestone}</p>}
               <div className="grid grid-cols-4 gap-1">
@@ -1000,8 +1046,7 @@ export default function TrackRide() {
           )}
           {locationDenied && !tracking && (
             <p className="mt-3 rounded-2xl bg-amber-100 p-3 text-center text-sm font-bold text-amber-700">
-              📍 Location is off. Allow location for {isNativeApp() ? "FC Ride Squad" : "this site"} in your phone's
-              settings to see yourself on the map.
+              📍 GPS is off. Turn it on to see yourself on the map.
             </p>
           )}
           {locating && !tracking && (

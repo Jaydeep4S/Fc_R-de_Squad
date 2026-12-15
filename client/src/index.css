@@ -45,6 +45,29 @@ body {
   isolation: isolate;
 }
 
+/* Map pictures a little lighter and quieter, so riders and routes stand out. */
+.leaflet-tile-pane {
+  filter: saturate(0.5) brightness(1.07) contrast(0.9);
+}
+
+/* A route's time, beside its line. */
+.route-time {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  padding: 3px 9px;
+  border-radius: 8px;
+  background: #fff;
+  color: #334155;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: 0 1px 5px rgba(15, 23, 42, 0.35);
+}
+.route-time--picked {
+  background: #1d1bd1;
+  color: #fff;
+}
+
 /* Rider pins on the live maps: initials in a circle coloured by status. */
 .rider-pin {
   display: flex;

@@ -102,7 +102,7 @@ export const TOURS = {
       {
         target: "tracker-map",
         title: "Live map and stats 🗺️",
-        body: "As you ride, see your route, distance, duration, current speed and average speed. Stop for 45 seconds and the timer auto-pauses until you move again. Your speed for every km (or every {lap} km lap) appears underneath.",
+        body: "As you ride, see your route, distance, duration, current speed and average speed. Stop for 45 seconds and the timer auto-pauses until you move again. Your speed for every km (or every {lap} km lap) appears underneath. Tap another rider on the map to see the ways to them, pick one and press Start for live directions.",
       },
       {
         target: "tracker-start",

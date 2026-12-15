@@ -1,5 +1,6 @@
 import L from "leaflet";
 import { initials } from "../components/Avatar.jsx";
+import { formatMinutes } from "./routeProgress.js";
 
 export function escapeHtml(text) {
   return String(text).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -150,12 +151,12 @@ export function syncRiderMarkers(layer, markers, riders, build) {
     }
     marker._target = to;
     const { icon, zIndexOffset = 0, title, tooltip, onClick } = build(r, marker._facingLeft);
+    if (title) marker.options.title = title; // before the icon, which shows it
     if (marker._iconHtml !== icon.options.html) {
       marker.setIcon(icon);
       marker._iconHtml = icon.options.html;
     }
     marker.setZIndexOffset(zIndexOffset);
-    if (title) marker.options.title = title;
     if (marker.getTooltip()) marker.setTooltipContent(tooltip);
     else marker.bindTooltip(tooltip, { direction: "top" });
     marker._onClick = onClick;
@@ -167,4 +168,18 @@ export function syncRiderMarkers(layer, markers, riders, build) {
       markers.delete(id);
     }
   }
+}
+
+// "19 min" beside a route on the map; tap it to choose that route.
+export function addRouteTime(layer, spot, minutes, picked, onPick) {
+  const marker = L.marker(spot, {
+    icon: L.divIcon({
+      className: "",
+      iconSize: [0, 0],
+      html: `<div class="route-time${picked ? " route-time--picked" : ""}">${formatMinutes(minutes)}</div>`,
+    }),
+    zIndexOffset: picked ? 1400 : 1300,
+    title: `Route, ${formatMinutes(minutes)}`,
+  });
+  return marker.on("click", onPick).addTo(layer);
 }

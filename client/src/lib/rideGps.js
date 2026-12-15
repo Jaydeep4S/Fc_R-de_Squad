@@ -7,6 +7,9 @@ import { isNativeApp } from "./platform.js";
 // GPS, which stops when the screen goes off.
 const BackgroundGeolocation = registerPlugin("BackgroundGeolocation");
 
+// The app's page in the phone's settings, where location can be allowed.
+export const openLocationSettings = () => BackgroundGeolocation.openSettings().catch(() => {});
+
 // Calls onFix({ coords: { latitude, longitude, accuracy, speed }, timestamp })
 // for every fix, the same shape as the browser's watchPosition, and
 // onError({ code, message }) on failure. Returns a function that stops it.
@@ -50,7 +53,7 @@ export function watchRideLocation(onFix, onError, { background = true } = {}) {
           // 1 = permission denied, like the browser's PERMISSION_DENIED.
           code: error.code === "NOT_AUTHORIZED" ? 1 : 2,
           message: error.message || "Location unavailable.",
-          openSettings: error.code === "NOT_AUTHORIZED" ? () => BackgroundGeolocation.openSettings() : null,
+          openSettings: error.code === "NOT_AUTHORIZED" ? openLocationSettings : null,
         });
         return;
       }

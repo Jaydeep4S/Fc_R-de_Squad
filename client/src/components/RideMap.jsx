@@ -1,9 +1,10 @@
 import { memo, useEffect, useRef, useState } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import { addDestinationPin, addSosPin, escapeHtml, rankLine, riderPinIcon, syncRiderMarkers } from "../lib/mapPins.js";
+import { addDestinationPin, addRouteTime, addSosPin, escapeHtml, rankLine, riderPinIcon, syncRiderMarkers } from "../lib/mapPins.js";
 import { isRiding, riderStatus, squadState } from "../lib/squadStatus.js";
 import { formatRelativeTime } from "../lib/rideMath.js";
+import { labelSpot } from "../lib/routeProgress.js";
 import { isBreakPoint, isEstimatedPoint } from "../lib/rideMath.js";
 
 const START_STYLE = { radius: 7, color: "#0f172a", weight: 2, fillColor: "#10b981", fillOpacity: 1 };
@@ -17,7 +18,9 @@ const NO_RANKS = new Map();
 // the other riders, shown on the rider's own ride map. The map follows
 // `me` until the rider moves it; "My location" follows again. `focus`
 // ({ lat, lng }) moves the map to a spot. `ranks` (Map riderId -> { rank, km })
-// puts everyone's place today on their pin; `myId` finds ours in it.
+// puts everyone's place today on their pin; `myId` finds ours in it. Tapping a
+// rider calls `onPickRider(row)`; `directions` (useDirections) is the way to
+// one: routes to choose from (`onPickRoute(index)`), then the one followed.
 function RideMap({
   points = [],
   height = 260,
@@ -29,6 +32,10 @@ function RideMap({
   ranks = NO_RANKS,
   myId = null,
   focus = null,
+  directions = null,
+  onPickRider = null,
+  onPickRoute = null,
+  zoomButtons = true,
   onLocate = null,
   onFullScreen = null,
 }) {
@@ -39,6 +46,8 @@ function RideMap({
   const sosLayerRef = useRef(null);
   const squadLayerRef = useRef(null);
   const meLayerRef = useRef(null);
+  const wayLayerRef = useRef(null);
+  const framedWayRef = useRef(null);
   const squadMarkersRef = useRef(new Map());
   const meFacingRef = useRef({ left: false, lng: null });
   const followRef = useRef(true);
@@ -66,6 +75,7 @@ function RideMap({
       attribution: "&copy; OpenStreetMap contributors",
     }).addTo(map);
     layerRef.current = L.layerGroup().addTo(map);
+    wayLayerRef.current = L.layerGroup().addTo(map);
     destLayerRef.current = L.layerGroup().addTo(map);
     sosLayerRef.current = L.layerGroup().addTo(map);
     squadLayerRef.current = L.layerGroup().addTo(map);
@@ -175,9 +185,58 @@ function RideMap({
         zIndexOffset: ({ live: 400, lost: 200 }[squadState(r)] ?? 0) + (rank ? 100 - Math.min(rank.rank, 99) : 0),
         title: r.name,
         tooltip: `<b>${escapeHtml(r.name)}</b><br>${escapeHtml(status.label)}${rankLine(rank)}`,
+        onClick: () => onPickRider?.(r),
       };
     });
-  }, [squad, ranks, tick]);
+  }, [squad, ranks, tick, onPickRider]);
+
+  // The way to another rider. Choosing: every route with its time, the picked
+  // one dark on top, all of it in view. Going: the one route, with the map
+  // following us. Without a road route, a dashed straight line. The view is
+  // set when one of these begins and is then the rider's to move.
+  const wayTo = directions?.targetId ?? null;
+  useEffect(() => {
+    const map = mapRef.current;
+    const layer = wayLayerRef.current;
+    if (!map || !layer) return;
+    layer.clearLayers();
+    if (!directions) {
+      framedWayRef.current = null;
+      return;
+    }
+    const { line, straight, loading, going, routes, picked } = directions;
+    if (straight) {
+      L.polyline(line, { color: "#2563eb", weight: 4, dashArray: "4 10", interactive: false }).addTo(layer);
+    } else {
+      if (!going) {
+        const others = routes.map((r, i) => ({ r, i })).filter(({ i }) => i !== picked);
+        for (const { r, i } of others) {
+          const pick = () => onPickRoute?.(i);
+          L.polyline(r.line, { color: "#4f5bd5", weight: 9 }).on("click", pick).addTo(layer);
+          L.polyline(r.line, { color: "#b4c5fb", weight: 6 }).on("click", pick).addTo(layer);
+        }
+      }
+      L.polyline(line, { color: "#1e1b9b", weight: 10, interactive: false }).addTo(layer);
+      L.polyline(line, { color: "#3b2ff5", weight: 7, interactive: false }).addTo(layer);
+      if (!going) {
+        routes.forEach((r, i) => {
+          const rest = routes.filter((_, j) => j !== i).map((o) => o.line);
+          addRouteTime(layer, labelSpot(r.line, rest), r.minutes, i === picked, () => onPickRoute?.(i));
+        });
+      }
+    }
+    if (loading) return;
+    const frame = `${wayTo}:${going ? "going" : "choosing"}:${straight ? "straight" : going ? "road" : routes.length}`;
+    if (framedWayRef.current === frame) return;
+    framedWayRef.current = frame;
+    if (going) {
+      map.setView(line[0], Math.max(map.getZoom(), 17));
+      setFollowing(true);
+    } else {
+      setFollowing(false);
+      map.fitBounds(straight ? line : routes.flatMap((r) => r.line), { paddingTopLeft: [36, 130], paddingBottomRight: [36, 60], maxZoom: 17 });
+    }
+  }, [directions, wayTo, onPickRoute]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -210,6 +269,11 @@ function RideMap({
       framedMeRef.current = true;
     }
   }, [me, live, tick, following, ranks, myId]);
+
+  useEffect(() => {
+    const control = mapRef.current?.zoomControl;
+    if (control) control.getContainer().style.display = zoomButtons ? "" : "none";
+  }, [zoomButtons]);
 
   useEffect(() => {
     if (!focus || !mapRef.current) return;

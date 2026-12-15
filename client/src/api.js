@@ -247,6 +247,18 @@ export const api = {
     return (await handle(res)).name;
   },
 
+  // Cycling routes between two [lat, lng] positions: [{ km, minutes, line,
+  // steps }], empty when there are none to be had right now. `want`: "plan"
+  // (to choose from), "more" (others besides) or "now" (one, through `via`).
+  async getDirections(from, to, want = "plan", via = null) {
+    const res = await fetch(`${BASE}/directions`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ from, to, want, via }),
+    });
+    return (await handle(res)).routes || [];
+  },
+
   async adminGetFlaggedRides() {
     const res = await fetch(`${BASE}/admin/flagged-rides`, { headers: authHeaders() });
     return handle(res);

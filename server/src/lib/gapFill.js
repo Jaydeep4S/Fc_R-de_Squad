@@ -11,9 +11,9 @@ import { AUTO_PAUSE_SECONDS, GAP_MOVING_KMH, isBreakPoint, isEstimatedPoint, mov
 // Only the two ends of a gap are sent to the routing service, with nothing
 // that identifies the rider. ROUTING_URL picks the service (any OSRM server);
 // ROUTING_URL=off turns filling off (straight lines are kept, as before).
-const ROUTING_URL = (process.env.ROUTING_URL || "https://router.project-osrm.org").replace(/\/+$/, "");
-const ROUTING_PROFILE = process.env.ROUTING_PROFILE || "driving";
-const ROUTING_TIMEOUT_MS = 8000;
+export const ROUTING_URL = (process.env.ROUTING_URL || "https://router.project-osrm.org").replace(/\/+$/, "");
+export const ROUTING_PROFILE = process.env.ROUTING_PROFILE || "driving";
+export const ROUTING_TIMEOUT_MS = 8000;
 const MIN_GAP_KM = 0.2; // shorter jumps are close enough to the road already
 // A road route much longer than the straight line, or one the rider could only
 // have covered at motorbike speed, is the wrong road (the routing service

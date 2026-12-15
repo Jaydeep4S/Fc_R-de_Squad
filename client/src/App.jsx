@@ -6,6 +6,7 @@ import Register from "./pages/Register.jsx";
 import TrackRide from "./pages/TrackRide.jsx";
 import { TourProvider } from "./components/Tour.jsx";
 import PerformanceBar from "./components/PerformanceBar.jsx";
+import GpsGuard from "./components/GpsGuard.jsx";
 
 // Pages other than the tracker and the sign-up load when first opened, so the
 // app starts faster.
@@ -69,6 +70,7 @@ export default function App() {
       {/* Room so the ranking button never covers the end of a page. */}
       <div aria-hidden className="h-16" style={{ marginBottom: "env(safe-area-inset-bottom, 0px)" }} />
       <PerformanceBar />
+      <GpsGuard />
     </TourProvider>
   );
 }
